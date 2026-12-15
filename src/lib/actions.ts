@@ -1,0 +1,265 @@
+import { cardKey, extractCards } from "./cards/extract";
+import type { NookDB } from "./local/db";
+import { live, remove, save, update } from "./local/repo";
+import {
+  noteTagId,
+  syncFields,
+  type Bookmark,
+  type Card,
+  type Deck,
+  type Note,
+  type Notebook,
+  type Rating,
+  type ReviewLog,
+  type Tag,
+} from "./model";
+import { initialSrsState, schedule } from "./srs/scheduler";
+
+/**
+ * Domain operations. UI components call these rather than writing records
+ * directly, so the rules (cascades, tag links, scheduling) live in one place.
+ */
+
+export async function createNote(
+  db: NookDB,
+  init: Partial<Pick<Note, "title" | "content" | "notebookId">> = {},
+): Promise<Note> {
+  const [note] = await save(db, "notes", {
+    ...syncFields(),
+    notebookId: init.notebookId ?? null,
+    title: init.title ?? "",
+    content: init.content ?? "",
+    pinned: false,
+    archived: false,
+  });
+  return note;
+}
+
+export async function createNotebook(db: NookDB, name: string, parentId: string | null = null): Promise<Notebook> {
+  const siblings = (await live(db, "notebooks")).filter((n) => n.parentId === parentId);
+  const [notebook] = await save(db, "notebooks", {
+    ...syncFields(),
+    name: name.trim() || "Untitled notebook",
+    parentId,
+    icon: null,
+    sortOrder: siblings.reduce((m, n) => Math.max(m, n.sortOrder), 0) + 1,
+  });
+  return notebook;
+}
+
+/** Ids of a notebook and every notebook nested inside it. */
+export function descendantIds(rootId: string, notebooks: Notebook[]): Set<string> {
+  const ids = new Set([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const n of notebooks) {
+      if (n.parentId && ids.has(n.parentId) && !ids.has(n.id)) {
+        ids.add(n.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
+
+/** Whether moving `id` under `newParentId` would create a cycle. */
+export function wouldCycle(id: string, newParentId: string | null, notebooks: Notebook[]): boolean {
+  return newParentId !== null && descendantIds(id, notebooks).has(newParentId);
+}
+
+/**
+ * Deletes a notebook and its sub-notebooks. Their notes are kept and moved
+ * to "Unfiled" so nothing written is lost by tidying up folders.
+ */
+export async function deleteNotebook(db: NookDB, id: string): Promise<number> {
+  const notebooks = await live(db, "notebooks");
+  const ids = descendantIds(id, notebooks);
+  const notes = (await live(db, "notes")).filter((n) => n.notebookId && ids.has(n.notebookId));
+  if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, notebookId: null })));
+  await remove(db, "notebooks", [...ids]);
+  return notes.length;
+}
+
+export async function ensureTag(db: NookDB, name: string, color = "slate"): Promise<Tag> {
+  const clean = name.trim().replace(/^#/, "").slice(0, 64);
+  const existing = (await live(db, "tags")).find((t) => t.name.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing;
+  const [tag] = await save(db, "tags", { ...syncFields(), name: clean, color });
+  return tag;
+}
+
+/** Makes a note's tags exactly `tagIds`, adding and removing links as needed. */
+export async function setNoteTags(db: NookDB, noteId: string, tagIds: string[]): Promise<void> {
+  const links = await db.noteTags.where("noteId").equals(noteId).toArray();
+  const want = new Set(tagIds);
+  const toRemove = links.filter((l) => l.deletedAt === null && !want.has(l.tagId)).map((l) => l.id);
+  const toAdd = tagIds
+    .filter((tagId) => !links.some((l) => l.tagId === tagId && l.deletedAt === null))
+    .map((tagId) => {
+      const id = noteTagId(noteId, tagId);
+      const prior = links.find((l) => l.id === id);
+      return { ...(prior ?? syncFields()), id, noteId, tagId, deletedAt: null };
+    });
+  if (toAdd.length) await save(db, "noteTags", toAdd);
+  if (toRemove.length) await remove(db, "noteTags", toRemove);
+}
+
+export async function deleteTag(db: NookDB, tagId: string): Promise<void> {
+  const links = await db.noteTags.where("tagId").equals(tagId).toArray();
+  await remove(db, "noteTags", links.map((l) => l.id));
+  await remove(db, "tags", [tagId]);
+}
+
+export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
+  const links = await db.noteTags.where("noteId").equals(noteId).toArray();
+  await remove(db, "noteTags", links.map((l) => l.id));
+  await remove(db, "notes", [noteId]);
+}
+
+/**
+ * Empties the trash. Deletes must stay as tombstones so they sync, so this
+ * clears the notes' text; trash views hide notes that are deleted and empty.
+ */
+export async function emptyTrash(db: NookDB): Promise<number> {
+  const trashed = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
+  if (trashed.length) await save(db, "notes", trashed.map((n) => ({ ...n, title: "", content: "" })));
+  return trashed.length;
+}
+
+export function isPurged(note: Note): boolean {
+  return note.deletedAt !== null && !note.title && !note.content;
+}
+
+export async function restoreNote(db: NookDB, noteId: string): Promise<void> {
+  await update(db, "notes", noteId, { deletedAt: null });
+}
+
+export async function createDeck(db: NookDB, name: string, description = ""): Promise<Deck> {
+  const [deck] = await save(db, "decks", { ...syncFields(), name: name.trim() || "Untitled deck", description });
+  return deck;
+}
+
+export async function deleteDeck(db: NookDB, deckId: string): Promise<void> {
+  const cards = await db.cards.where("deckId").equals(deckId).toArray();
+  await remove(db, "cards", cards.map((c) => c.id));
+  await remove(db, "decks", [deckId]);
+}
+
+export async function createCards(
+  db: NookDB,
+  deckId: string,
+  cards: { front: string; back: string; noteId?: string | null }[],
+): Promise<Card[]> {
+  const now = Date.now();
+  return save(
+    db,
+    "cards",
+    cards.map((c, i) => ({
+      ...syncFields(now + i),
+      ...initialSrsState(now),
+      deckId,
+      noteId: c.noteId ?? null,
+      front: c.front.trim(),
+      back: c.back.trim(),
+      suspended: false,
+    })),
+  );
+}
+
+/**
+ * Creates cards for the `question :: answer` and Q:/A: lines in a note,
+ * skipping ones already made from this note. Returns how many were added.
+ */
+export async function generateCardsFromNote(db: NookDB, note: Note, deckId: string): Promise<number> {
+  const found = extractCards(note.content);
+  if (found.length === 0) return 0;
+  const existing = (await db.cards.where("noteId").equals(note.id).toArray()).filter((c) => c.deletedAt === null);
+  const known = new Set(existing.map(cardKey));
+  const fresh = found.filter((c) => {
+    const key = cardKey(c);
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  if (fresh.length) await createCards(db, deckId, fresh.map((c) => ({ ...c, noteId: note.id })));
+  return fresh.length;
+}
+
+/** Records an answer: reschedules the card and logs the review, atomically. */
+export async function answerCard(
+  db: NookDB,
+  card: Card,
+  rating: Rating,
+  durationMs: number,
+  now = Date.now(),
+): Promise<{ card: Card; logId: string }> {
+  const next = schedule(card, rating, now);
+  const log: ReviewLog = {
+    ...syncFields(now),
+    cardId: card.id,
+    rating,
+    reviewedAt: now,
+    stateBefore: card.state,
+    intervalBefore: card.interval,
+    intervalAfter: next.interval,
+    durationMs: Math.max(0, Math.min(Math.round(durationMs), 86_400_000)),
+  };
+  let saved!: Card;
+  await db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
+    [saved] = await save(db, "cards", { ...card, ...next });
+    await save(db, "reviewLogs", log);
+  });
+  return { card: saved, logId: log.id };
+}
+
+/** Undoes the most recent answer by restoring the card's previous state. */
+export async function undoAnswer(db: NookDB, before: Card, logId: string | null): Promise<void> {
+  await db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
+    await save(db, "cards", before);
+    if (logId) await remove(db, "reviewLogs", [logId]);
+  });
+}
+
+export async function resetCard(db: NookDB, card: Card): Promise<void> {
+  await save(db, "cards", { ...card, ...initialSrsState(Date.now()) });
+}
+
+export function normaliseUrl(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return trimmed;
+  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+export function isSafeUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export async function saveBookmark(
+  db: NookDB,
+  input: Pick<Bookmark, "url" | "title" | "description" | "tags" | "notebookId"> & { id?: string },
+): Promise<Bookmark> {
+  const url = normaliseUrl(input.url);
+  const existing = input.id ? await db.bookmarks.get(input.id) : undefined;
+  const base = existing ?? { ...syncFields(), read: false };
+  let fallbackTitle = url;
+  try {
+    fallbackTitle = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    /* keep url */
+  }
+  const [bookmark] = await save(db, "bookmarks", {
+    ...base,
+    url,
+    title: input.title.trim() || fallbackTitle,
+    description: input.description.trim(),
+    tags: [...new Set(input.tags.map((t) => t.trim().replace(/^#/, "")).filter(Boolean))],
+    notebookId: input.notebookId,
+  });
+  return bookmark;
+}

@@ -1,0 +1,175 @@
+import type { Card, ReviewLog } from "../model";
+import { DAY } from "./scheduler";
+
+export interface StudyLimits {
+  newPerDay: number;
+  reviewsPerDay: number;
+}
+
+export const DEFAULT_LIMITS: StudyLimits = { newPerDay: 20, reviewsPerDay: 200 };
+
+/** Start of the local calendar day containing `ts`. */
+export function startOfDay(ts: number): number {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Local calendar day key such as "2026-12-15". */
+export function dayKey(ts: number): string {
+  const d = new Date(ts);
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function isActive(card: Card): boolean {
+  return card.deletedAt === null && !card.suspended;
+}
+
+export interface QueueCounts {
+  learning: number;
+  review: number;
+  new: number;
+}
+
+export interface StudyQueue {
+  cards: Card[];
+  counts: QueueCounts;
+}
+
+/**
+ * Builds today's study queue: due (re)learning cards first, then due reviews
+ * (most overdue first), then new cards in creation order. Daily limits take
+ * the reviews already done today into account.
+ */
+export function buildQueue(
+  cards: Card[],
+  logs: ReviewLog[],
+  now: number,
+  limits: StudyLimits = DEFAULT_LIMITS,
+  deckIds?: Set<string>,
+): StudyQueue {
+  const todayStart = startOfDay(now);
+  const endOfToday = todayStart + DAY;
+  const inScope = cards.filter(
+    (c) => isActive(c) && (!deckIds || deckIds.has(c.deckId)),
+  );
+  const scopeIds = new Set(inScope.map((c) => c.id));
+
+  let newDoneToday = 0;
+  let reviewsDoneToday = 0;
+  for (const log of logs) {
+    if (log.deletedAt !== null || log.reviewedAt < todayStart) continue;
+    if (!scopeIds.has(log.cardId)) continue;
+    if (log.stateBefore === "new") newDoneToday++;
+    else if (log.stateBefore === "review") reviewsDoneToday++;
+  }
+
+  // Learning cards due later today are still shown (the session waits for them).
+  const learning = inScope
+    .filter((c) => (c.state === "learning" || c.state === "relearning") && c.due < endOfToday)
+    .sort((a, b) => a.due - b.due);
+
+  const reviewBudget = Math.max(0, limits.reviewsPerDay - reviewsDoneToday);
+  const review = inScope
+    .filter((c) => c.state === "review" && c.due <= now)
+    .sort((a, b) => a.due - b.due)
+    .slice(0, reviewBudget);
+
+  const newBudget = Math.max(0, limits.newPerDay - newDoneToday);
+  const fresh = inScope
+    .filter((c) => c.state === "new")
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(0, newBudget);
+
+  return {
+    cards: [...learning, ...review, ...fresh],
+    counts: { learning: learning.length, review: review.length, new: fresh.length },
+  };
+}
+
+/** Picks the next card to show, honouring learning cards' due times. */
+export function nextCard(queue: Card[], now: number): Card | undefined {
+  const dueNow = queue.find((c) => c.state === "new" || c.due <= now);
+  if (dueNow) return dueNow;
+  // Nothing due yet; show the soonest learning card early rather than stall.
+  return [...queue].sort((a, b) => a.due - b.due)[0];
+}
+
+export interface StudyStats {
+  reviewsToday: number;
+  /** Share of review-state answers today that were not "again" (0..1), or null. */
+  retentionToday: number | null;
+  /** Share of all review-state answers in the last 30 days not "again". */
+  retention30d: number | null;
+  /** Consecutive days with at least one review, ending today or yesterday. */
+  streak: number;
+  /** Reviews per day for the last `days` days, oldest first. */
+  history: { day: string; count: number }[];
+  /** Review cards due on each of the next 7 days (index 0 = today incl. overdue). */
+  forecast: number[];
+  totals: { new: number; learning: number; review: number; mature: number };
+}
+
+export function computeStats(
+  cards: Card[],
+  logs: ReviewLog[],
+  now: number,
+  days = 30,
+): StudyStats {
+  const todayStart = startOfDay(now);
+  const live = logs.filter((l) => l.deletedAt === null);
+
+  const perDay = new Map<string, number>();
+  for (const log of live) {
+    const key = dayKey(log.reviewedAt);
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+  }
+
+  const history: { day: string; count: number }[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    // Step by calendar day via Date to stay correct across DST changes.
+    const d = new Date(todayStart);
+    d.setDate(d.getDate() - i);
+    const key = dayKey(d.getTime());
+    history.push({ day: key, count: perDay.get(key) ?? 0 });
+  }
+
+  let streak = 0;
+  const cursor = new Date(todayStart);
+  if (!perDay.has(dayKey(cursor.getTime()))) cursor.setDate(cursor.getDate() - 1);
+  while (perDay.has(dayKey(cursor.getTime()))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  const retention = (from: number) => {
+    const answered = live.filter((l) => l.reviewedAt >= from && l.stateBefore === "review");
+    if (answered.length === 0) return null;
+    return answered.filter((l) => l.rating !== 1).length / answered.length;
+  };
+
+  const forecast = new Array(7).fill(0) as number[];
+  const totals = { new: 0, learning: 0, review: 0, mature: 0 };
+  for (const card of cards) {
+    if (!isActive(card)) continue;
+    if (card.state === "new") totals.new++;
+    else if (card.state === "review") {
+      totals.review++;
+      if (card.interval >= 21) totals.mature++;
+      const offset = Math.max(0, Math.round((startOfDay(card.due) - todayStart) / DAY));
+      if (offset < 7) forecast[offset]++;
+    } else totals.learning++;
+  }
+
+  return {
+    reviewsToday: live.filter((l) => l.reviewedAt >= todayStart).length,
+    retentionToday: retention(todayStart),
+    retention30d: retention(now - 30 * DAY),
+    streak,
+    history,
+    forecast,
+    totals,
+  };
+}

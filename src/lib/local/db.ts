@@ -1,0 +1,73 @@
+import Dexie, { type EntityTable, type Table } from "dexie";
+import type {
+  Bookmark,
+  Card,
+  CollectionName,
+  Collections,
+  Deck,
+  Note,
+  NoteTag,
+  Notebook,
+  ReviewLog,
+  Tag,
+} from "../model";
+
+/** A local change that has not reached the server yet. */
+export interface OutboxEntry {
+  /** `${collection}:${id}` */
+  key: string;
+  collection: CollectionName;
+  id: string;
+  queuedAt: number;
+}
+
+export interface MetaEntry {
+  key: string;
+  value: unknown;
+}
+
+/**
+ * The on-device database. Nook is local-first: every screen reads from and
+ * writes to IndexedDB, so the app works fully offline; a background sync
+ * exchanges changes with the server when it can.
+ *
+ * Each account gets its own database, so two people sharing a browser never
+ * see each other's data.
+ */
+export class NookDB extends Dexie {
+  notebooks!: EntityTable<Notebook, "id">;
+  notes!: EntityTable<Note, "id">;
+  tags!: EntityTable<Tag, "id">;
+  noteTags!: EntityTable<NoteTag, "id">;
+  decks!: EntityTable<Deck, "id">;
+  cards!: EntityTable<Card, "id">;
+  reviewLogs!: EntityTable<ReviewLog, "id">;
+  bookmarks!: EntityTable<Bookmark, "id">;
+  outbox!: EntityTable<OutboxEntry, "key">;
+  meta!: EntityTable<MetaEntry, "key">;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      notebooks: "id, parentId, updatedAt",
+      notes: "id, notebookId, updatedAt",
+      tags: "id, name",
+      noteTags: "id, noteId, tagId",
+      decks: "id",
+      cards: "id, deckId, noteId, due",
+      reviewLogs: "id, cardId, reviewedAt",
+      bookmarks: "id, updatedAt",
+      outbox: "key, collection",
+      meta: "key",
+    });
+  }
+
+  /** Typed access to a synced collection by name. */
+  coll<K extends CollectionName>(name: K): Table<Collections[K], string> {
+    return this[name] as unknown as Table<Collections[K], string>;
+  }
+}
+
+export function databaseName(userId: string): string {
+  return `nook-${userId}`;
+}

@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f8f7f4;
+  --surface: #ffffff;
+  --surface-2: #f2f0eb;
+  --border: #e4e0d7;
+  --fg: #1d1b18;
+  --muted: #6b665c;
+  --accent: #0f766e;
+  --accent-hover: #0d625b;
+  --accent-fg: #ffffff;
+  --accent-soft: #e3f1ef;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --warning: #b45309;
+  --success: #15803d;
+  --ring: rgb(15 118 110 / 0.35);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #121210;
+  --surface: #1a1a17;
+  --surface-2: #23221f;
+  --border: #2f2e2a;
+  --fg: #ecE9e2;
+  --muted: #a19c90;
+  --accent: #2bb5a8;
+  --accent-hover: #3cc9bb;
+  --accent-fg: #0b1513;
+  --accent-soft: #15302d;
+  --danger: #f97066;
+  --danger-soft: #3a1714;
+  --warning: #f59e0b;
+  --success: #4ade80;
+  --ring: rgb(43 181 168 / 0.4);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Rendered Markdown */
+.prose-nook {
+  line-height: 1.7;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.prose-nook > * + * {
+  margin-top: 0.8em;
+}
+.prose-nook h1,
+.prose-nook h2,
+.prose-nook h3,
+.prose-nook h4 {
+  font-weight: 650;
+  line-height: 1.3;
+  margin-top: 1.4em;
+}
+.prose-nook h1 { font-size: 1.6rem; }
+.prose-nook h2 { font-size: 1.3rem; }
+.prose-nook h3 { font-size: 1.1rem; }
+.prose-nook :first-child { margin-top: 0; }
+.prose-nook a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.prose-nook ul { list-style: disc; padding-left: 1.4em; }
+.prose-nook ol { list-style: decimal; padding-left: 1.4em; }
+.prose-nook li + li { margin-top: 0.25em; }
+.prose-nook li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.3em; }
+.prose-nook input[type="checkbox"] { margin-right: 0.5em; accent-color: var(--accent); }
+.prose-nook blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 1em;
+  color: var(--muted);
+}
+.prose-nook code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.prose-nook pre {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9em 1em;
+  overflow-x: auto;
+}
+.prose-nook pre code { background: none; padding: 0; }
+.prose-nook table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+.prose-nook th,
+.prose-nook td { border: 1px solid var(--border); padding: 0.4em 0.6em; text-align: left; }
+.prose-nook th { background: var(--surface-2); }
+.prose-nook hr { border: 0; border-top: 1px solid var(--border); }
+.prose-nook img { max-width: 100%; border-radius: 8px; }
+
+mark {
+  background: rgb(250 204 21 / 0.35);
+  color: inherit;
+  border-radius: 2px;
+}
+
+@keyframes flip-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-flip-in { animation: flip-in 180ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

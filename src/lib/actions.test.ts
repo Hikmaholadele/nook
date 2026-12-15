@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  answerCard,
+  createDeck,
+  createNote,
+  createNotebook,
+  deleteNotebook,
+  deleteTag,
+  descendantIds,
+  ensureTag,
+  generateCardsFromNote,
+  isSafeUrl,
+  normaliseUrl,
+  saveBookmark,
+  setNoteTags,
+  undoAnswer,
+  wouldCycle,
+} from "./actions";
+import { NookDB } from "./local/db";
+import { live } from "./local/repo";
+
+const fresh = () => new NookDB(`actions-${Math.random()}`);
+
+describe("notebooks", () => {
+  it("nests notebooks and detects cycles", async () => {
+    const db = fresh();
+    const work = await createNotebook(db, "Work");
+    const proj = await createNotebook(db, "Projects", work.id);
+    const deep = await createNotebook(db, "Deep", proj.id);
+    const all = await live(db, "notebooks");
+    expect([...descendantIds(work.id, all)].sort()).toEqual([work.id, proj.id, deep.id].sort());
+    expect(wouldCycle(work.id, deep.id, all)).toBe(true);
+    expect(wouldCycle(deep.id, null, all)).toBe(false);
+  });
+
+  it("keeps notes when their notebook is deleted", async () => {
+    const db = fresh();
+    const work = await createNotebook(db, "Work");
+    const sub = await createNotebook(db, "Sub", work.id);
+    await createNote(db, { title: "In sub", notebookId: sub.id });
+    expect(await deleteNotebook(db, work.id)).toBe(1);
+    expect(await live(db, "notebooks")).toHaveLength(0);
+    const [note] = await live(db, "notes");
+    expect(note.notebookId).toBeNull();
+  });
+});
+
+describe("tags", () => {
+  it("reuses tags case-insensitively and sets note tags exactly", async () => {
+    const db = fresh();
+    const a = await ensureTag(db, "#Rust");
+    expect((await ensureTag(db, "rust")).id).toBe(a.id);
+    const b = await ensureTag(db, "wasm");
+    const note = await createNote(db, { title: "x" });
+
+    await setNoteTags(db, note.id, [a.id, b.id]);
+    await setNoteTags(db, note.id, [b.id]);
+    let links = (await live(db, "noteTags")).filter((l) => l.noteId === note.id);
+    expect(links.map((l) => l.tagId)).toEqual([b.id]);
+
+    // Re-adding a removed tag revives the same link record.
+    await setNoteTags(db, note.id, [a.id, b.id]);
+    links = (await live(db, "noteTags")).filter((l) => l.noteId === note.id);
+    expect(links).toHaveLength(2);
+    expect(await db.noteTags.count()).toBe(2);
+
+    await deleteTag(db, a.id);
+    links = (await live(db, "noteTags")).filter((l) => l.noteId === note.id);
+    expect(links.map((l) => l.tagId)).toEqual([b.id]);
+  });
+});
+
+describe("flashcards", () => {
+  it("generates cards from a note once", async () => {
+    const db = fresh();
+    const deck = await createDeck(db, "Bio");
+    const note = await createNote(db, { content: "Cell :: Unit of life\nQ: DNA?\nA: Genetic code" });
+    expect(await generateCardsFromNote(db, note, deck.id)).toBe(2);
+    expect(await generateCardsFromNote(db, note, deck.id)).toBe(0);
+    const cards = await live(db, "cards");
+    expect(cards.map((c) => c.front).sort()).toEqual(["Cell", "DNA?"]);
+    expect(cards.every((c) => c.noteId === note.id && c.state === "new")).toBe(true);
+  });
+
+  it("answers a card, logs the review, and can undo it", async () => {
+    const db = fresh();
+    const deck = await createDeck(db, "Deck");
+    const note = await createNote(db, { content: "a :: b" });
+    await generateCardsFromNote(db, note, deck.id);
+    const [card] = await live(db, "cards");
+
+    const { card: answered, logId } = await answerCard(db, card, 4, 3200);
+    expect(answered.state).toBe("review");
+    const [log] = await live(db, "reviewLogs");
+    expect(log).toMatchObject({ cardId: card.id, rating: 4, stateBefore: "new", durationMs: 3200 });
+
+    expect(logId).toBe(log.id);
+    await undoAnswer(db, card, logId);
+    expect((await db.cards.get(card.id))?.state).toBe("new");
+    expect(await live(db, "reviewLogs")).toHaveLength(0);
+  });
+});
+
+describe("bookmarks", () => {
+  it("normalises urls, defaults the title and dedupes tags", async () => {
+    const db = fresh();
+    const b = await saveBookmark(db, {
+      url: "www.example.com/a",
+      title: " ",
+      description: "",
+      tags: ["#read", "read", " "],
+      notebookId: null,
+    });
+    expect(b).toMatchObject({ url: "https://www.example.com/a", title: "example.com", tags: ["read"] });
+  });
+
+  it("only treats http(s) links as safe", () => {
+    expect(normaliseUrl("javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(isSafeUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeUrl("https://x.y")).toBe(true);
+  });
+});

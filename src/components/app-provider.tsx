@@ -1,0 +1,224 @@
+"use client";
+
+import Dexie from "dexie";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useRouter } from "next/navigation";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
+import { NookDB, databaseName } from "@/lib/local/db";
+import { onLocalChange } from "@/lib/local/repo";
+import { DEFAULT_LIMITS, type StudyLimits } from "@/lib/srs/queue";
+import { SingleFlight } from "@/lib/single-flight";
+import { SyncAuthError, syncOnce } from "@/lib/sync/client";
+import { Spinner } from "./ui";
+
+export type SyncState = "idle" | "syncing" | "offline" | "error";
+
+export interface Settings {
+  limits: StudyLimits;
+  theme: "system" | "light" | "dark";
+}
+
+interface AppContextValue {
+  user: SessionUser;
+  db: NookDB;
+  sync: {
+    state: SyncState;
+    lastSyncedAt: number | null;
+    pending: number;
+    error: string | null;
+    syncNow: () => Promise<void>;
+  };
+  settings: Settings;
+  updateSettings: (s: Partial<Settings>) => void;
+  signOut: (opts?: { everywhere?: boolean }) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used inside <AppProvider>");
+  return ctx;
+}
+
+export function useDb(): NookDB {
+  return useApp().db;
+}
+
+const SETTINGS_KEY = "nook:settings";
+
+function loadSettings(): Settings {
+  const defaults: Settings = { limits: DEFAULT_LIMITS, theme: "system" };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
+    return {
+      ...defaults,
+      ...saved,
+      limits: { ...defaults.limits, ...saved.limits },
+      theme: localStorage.getItem("nook:theme") ?? saved.theme ?? defaults.theme,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function applyTheme(theme: Settings["theme"]): void {
+  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+}
+
+const SYNC_INTERVAL = 60_000;
+const SYNC_DEBOUNCE = 1_500;
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [db, setDb] = useState<NookDB | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [flight] = useState(() => new SingleFlight());
+
+  // Resolve the session: server first, cached user when offline.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const remote = await fetchMe();
+      if (cancelled) return;
+      const resolved = remote === undefined ? cachedUser() : remote;
+      if (!resolved) {
+        router.replace("/login");
+        return;
+      }
+      const database = new NookDB(databaseName(resolved.id));
+      await database.open();
+      const last = (await database.meta.get("lastSyncedAt"))?.value as number | undefined;
+      if (cancelled) return;
+      setSettings(loadSettings());
+      setLastSyncedAt(last ?? null);
+      setDb(database);
+      setUser(resolved);
+      if (remote === undefined) setSyncState("offline");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  const runSync = useCallback(async () => {
+    if (!db) return;
+    await flight.run(async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncState("offline");
+        return;
+      }
+      setSyncState("syncing");
+      try {
+        await syncOnce(db);
+        setLastSyncedAt(Date.now());
+        setSyncState("idle");
+        setSyncError(null);
+      } catch (err) {
+        if (err instanceof SyncAuthError) {
+          // The session expired or was revoked. Keep local data; ask to sign in.
+          setSyncState("error");
+          setSyncError("Your session has ended. Sign in again to keep syncing.");
+          return;
+        }
+        const offline = !navigator.onLine || err instanceof TypeError;
+        setSyncState(offline ? "offline" : "error");
+        setSyncError(offline ? null : (err as Error).message);
+      }
+    });
+  }, [db, flight]);
+
+  // Sync on start, after local edits (debounced), when back online,
+  // when the tab becomes visible, and periodically.
+  useEffect(() => {
+    if (!db) return;
+    void runSync();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = onLocalChange(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void runSync(), SYNC_DEBOUNCE);
+    });
+    const onOnline = () => void runSync();
+    const onOffline = () => setSyncState("offline");
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void runSync();
+    };
+    const interval = setInterval(() => void runSync(), SYNC_INTERVAL);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+      unsubscribe();
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [db, runSync]);
+
+  const pending = useLiveQuery(() => (db ? db.outbox.count() : 0), [db], 0);
+
+  const updateSettings = useCallback((patch: Partial<Settings>) => {
+    setSettings((prev) => {
+      const next = { ...(prev ?? loadSettings()), ...patch };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      localStorage.setItem("nook:theme", next.theme);
+      applyTheme(next.theme);
+      return next;
+    });
+  }, []);
+
+  const signOut = useCallback(
+    async (opts?: { everywhere?: boolean }) => {
+      if (db) {
+        await runSync();
+        const name = db.name;
+        db.close();
+        await Dexie.delete(name);
+      }
+      await logout(opts?.everywhere);
+      router.replace("/login");
+    },
+    [db, runSync, router],
+  );
+
+  const value = useMemo<AppContextValue | null>(
+    () =>
+      user && db && settings
+        ? {
+            user,
+            db,
+            settings,
+            updateSettings,
+            signOut,
+            sync: { state: syncState, lastSyncedAt, pending, error: syncError, syncNow: runSync },
+          }
+        : null,
+    [user, db, settings, updateSettings, signOut, syncState, lastSyncedAt, pending, syncError, runSync],
+  );
+
+  if (!value) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-muted">
+        <Spinner className="h-6 w-6" />
+      </div>
+    );
+  }
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}

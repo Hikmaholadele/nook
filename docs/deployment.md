@@ -1,0 +1,64 @@
+# Deploying Nook to Vercel
+
+Nook is a standard Next.js app with a Postgres database. These steps deploy it to Vercel with a free-tier Postgres provider.
+
+## 1. Create a Postgres database
+
+Any Postgres 14+ works. On Vercel, the simplest route is the Neon integration (Vercel dashboard → Storage → Create → Neon), which adds `DATABASE_URL` to the project for you. Supabase or any hosted Postgres also works.
+
+Use the **pooled** connection string on serverless hosts (Neon: the host containing `-pooler`). Nook connects with prepared statements disabled, so transaction-mode poolers are supported.
+
+## 2. Import the repository
+
+1. Vercel dashboard → Add New → Project → import the `nook` GitHub repository.
+2. Framework preset: **Next.js** (detected automatically).
+3. Build settings: leave the defaults.
+
+| Setting | Value |
+| --- | --- |
+| Install command | `npm install` (default) |
+| Build command | `npm run build` (default) |
+| Output directory | `.next` (default) |
+| Node.js version | 22.x |
+
+## 3. Environment variables
+
+Set these for Production (and Preview if you use preview deployments):
+
+| Name | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Postgres connection string (pooled on serverless). |
+| `AUTH_SECRET` | Yes | Random string, at least 32 characters, used to sign session cookies. Generate with `openssl rand -base64 48`. Changing it signs everyone out. |
+
+No other variables are needed. Nook uses no third-party APIs.
+
+## 4. Apply database migrations
+
+Run once before the first deploy, and again whenever a release adds a file under `drizzle/`:
+
+```bash
+DATABASE_URL="postgres://..." npm run db:migrate
+```
+
+Use the direct (non-pooled) connection string for migrations if your provider offers one. Migrations are idempotent; re-running them is safe.
+
+Alternatively, set the Vercel build command to `npm run db:migrate && npm run build` so migrations run on every deploy (this requires `DATABASE_URL` to be available at build time).
+
+## 5. Deploy and verify
+
+1. Deploy.
+2. Open `https://<your-domain>/api/health`. It should return `{"status":"ok"}`. A `503` means the database is unreachable or `DATABASE_URL` is wrong.
+3. Create an account, write a note, and open the app on a second device to confirm sync.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: install, lint, type-check, tests, and a production build. With Vercel's GitHub integration, every push to `main` deploys to production and every pull request gets a preview deployment.
+
+## Known limitations
+
+- **One database per environment.** Preview deployments share whatever `DATABASE_URL` they are given; use a separate database (for example a Neon branch) for previews if you want isolation.
+- **Request size.** Vercel functions accept bodies up to 4.5 MB. The sync client batches uploads under about 2 MB, so the only practical limit is a single note over roughly 1 MB of text, which the API rejects.
+- **No email features yet.** There is no email verification or password reset; adding them needs an email provider and is on the roadmap.
+- **No rate limiting on sign-in.** Add Vercel Firewall rules or an edge rate limiter for `/api/auth/login` before wide public use.
+- **Clock-based conflict resolution.** Concurrent edits to the same record resolve by the editing device's clock (last write wins). A device with a badly wrong clock can win or lose conflicts unexpectedly.
+- **Service worker in production only.** Offline support is active in production builds, not in `npm run dev`.

@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, PartyPopper, Undo2 } from "lucide-react";
+import { useApp } from "@/components/app-provider";
+import { Markdown } from "@/components/markdown";
+import { useStudyData } from "@/components/study/use-study-data";
+import { Button, Spinner, cn } from "@/components/ui";
+import { useNow } from "@/components/use-now";
+import { answerCard, undoAnswer } from "@/lib/actions";
+import type { Card, Rating } from "@/lib/model";
+import { buildQueue, nextCard } from "@/lib/srs/queue";
+import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
+
+export function ReviewScreen() {
+  return (
+    <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner /></div>}>
+      <ReviewSession />
+    </Suspense>
+  );
+}
+
+const RATING_STYLE: Record<Rating, string> = {
+  1: "border-danger/40 hover:bg-danger-soft",
+  2: "border-border hover:bg-surface-2",
+  3: "border-accent/50 hover:bg-accent-soft",
+  4: "border-border hover:bg-surface-2",
+};
+
+function ReviewSession() {
+  const { db, settings } = useApp();
+  const params = useSearchParams();
+  const deckId = params.get("deck");
+  const { decks, cards, logs, loaded } = useStudyData();
+  const tick = useNow(15_000);
+  const [revealedId, setRevealedId] = useState<string | null>(null);
+  const [answered, setAnswered] = useState(0);
+  const [history, setHistory] = useState<{ before: Card; logId: string | null }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const shownAt = useRef(0);
+
+  const deck = deckId ? decks.find((d) => d.id === deckId) : undefined;
+  const queue = useMemo(
+    () => buildQueue(cards, logs, tick, settings.limits, deckId ? new Set([deckId]) : undefined),
+    [cards, logs, tick, settings.limits, deckId],
+  );
+  const current = nextCard(queue.cards, tick);
+  const currentId = current?.id;
+  const revealed = revealedId !== null && revealedId === currentId;
+  const setRevealed = useCallback(
+    (v: boolean) => setRevealedId(v && currentId ? currentId : null),
+    [currentId],
+  );
+
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, [currentId]);
+
+  const previews = useMemo(() => (current ? previewIntervals(current, tick) : null), [current, tick]);
+
+  const rate = useCallback(
+    async (rating: Rating) => {
+      if (!current || !revealed || busy) return;
+      setBusy(true);
+      const before = current;
+      const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current);
+      setHistory((h) => [...h.slice(-19), { before, logId }]);
+      setAnswered((n) => n + 1);
+      setBusy(false);
+    },
+    [current, revealed, busy, db],
+  );
+
+  const undo = useCallback(async () => {
+    const last = history.at(-1);
+    if (!last) return;
+    await undoAnswer(db, last.before, last.logId);
+    setHistory((h) => h.slice(0, -1));
+    setAnswered((n) => Math.max(0, n - 1));
+  }, [history, db]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key === " " || e.key === "Enter") && !revealed) {
+        e.preventDefault();
+        setRevealed(true);
+      } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
+        e.preventDefault();
+        void rate(Number(e.key) as Rating);
+      } else if (revealed && (e.key === " " || e.key === "Enter")) {
+        e.preventDefault();
+        void rate(3);
+      } else if (e.key.toLowerCase() === "z") {
+        void undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [revealed, rate, undo, setRevealed]);
+
+  if (!loaded) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const remaining = queue.counts.new + queue.counts.learning + queue.counts.review;
+  const progress = answered + remaining === 0 ? 1 : answered / (answered + remaining);
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-4 sm:px-8 sm:py-6">
+      <div className="flex items-center gap-3">
+        <Link href="/app/study" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
+          <ArrowLeft size={16} /> Study
+        </Link>
+        <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">{deck?.name ?? "All decks"}</span>
+        <Button size="sm" variant="ghost" onClick={() => void undo()} disabled={history.length === 0} title="Undo (Z)">
+          <Undo2 size={14} /> Undo
+        </Button>
+      </div>
+      <div className="mt-3 flex items-center gap-3 text-xs text-muted">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Session progress">
+          <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress * 100}%` }} />
+        </div>
+        <span className="tabular-nums" title="New · Learning · Due">
+          <span className="text-blue-600 dark:text-blue-400">{queue.counts.new}</span> ·{" "}
+          <span className="text-warning">{queue.counts.learning}</span> ·{" "}
+          <span className="text-success">{queue.counts.review}</span>
+        </span>
+      </div>
+
+      {!current ? (
+        <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
+          <div className="mb-4 rounded-2xl bg-accent-soft p-4 text-accent">
+            <PartyPopper size={28} />
+          </div>
+          <h1 className="text-xl font-semibold">{answered > 0 ? "Session complete" : "Nothing due right now"}</h1>
+          <p className="mt-2 max-w-sm text-sm text-muted">
+            {answered > 0
+              ? `You reviewed ${answered} card${answered === 1 ? "" : "s"}. Come back tomorrow to keep your streak going.`
+              : "You're all caught up. New cards and reviews will appear here when they're due."}
+          </p>
+          <Link href="/app/study" className="mt-6 inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
+            Back to decks
+          </Link>
+        </div>
+      ) : (
+        <>
+          <div key={current.id} className="animate-flip-in mt-6 flex flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
+            <div className="flex items-center justify-between px-5 pt-4 text-xs text-muted">
+              <span className="capitalize">{current.state === "relearning" ? "Relearning" : current.state}</span>
+              {current.lapses > 0 && <span>{current.lapses} lapse{current.lapses === 1 ? "" : "s"}</span>}
+            </div>
+            <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10">
+              <Markdown source={current.front} className="prose-nook text-center text-xl" />
+              {revealed && (
+                <>
+                  <hr className="my-6 border-border" />
+                  <Markdown source={current.back} className="prose-nook animate-flip-in text-center text-lg" />
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="sticky bottom-16 mt-4 pb-2 md:bottom-0">
+            {!revealed ? (
+              <Button variant="primary" className="h-12 w-full text-base" onClick={() => setRevealed(true)}>
+                Show answer <kbd className="ml-2 hidden rounded border border-white/30 px-1.5 text-xs sm:inline">Space</kbd>
+              </Button>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {([1, 2, 3, 4] as Rating[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void rate(r)}
+                    className={cn(
+                      "flex flex-col items-center rounded-xl border bg-surface py-2.5 text-sm font-medium transition-colors disabled:opacity-50",
+                      RATING_STYLE[r],
+                    )}
+                  >
+                    {RATING_LABELS[r]}
+                    <span className="text-xs font-normal text-muted">
+                      {previews ? formatInterval(previews[r]) : ""}
+                      <span className="hidden sm:inline"> · {r}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

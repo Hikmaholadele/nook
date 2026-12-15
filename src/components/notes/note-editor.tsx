@@ -1,0 +1,572 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Bold,
+  Brain,
+  CheckSquare,
+  Code,
+  Columns2,
+  Download,
+  Eye,
+  Heading2,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  PenLine,
+  Pin,
+  PinOff,
+  Quote,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  createDeck,
+  deleteNote,
+  ensureTag,
+  generateCardsFromNote,
+  restoreNote,
+  setNoteTags,
+} from "@/lib/actions";
+import { extractCards } from "@/lib/cards/extract";
+import { update } from "@/lib/local/repo";
+import type { Note } from "@/lib/model";
+import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
+import { useDb } from "../app-provider";
+import { Markdown } from "../markdown";
+import { useToast } from "../toast";
+import { Button, IconButton, Modal, TagDot, cn } from "../ui";
+import type { NotesData } from "./use-notes-data";
+
+type Mode = "write" | "preview" | "split";
+
+const TOOLBAR = [
+  { id: "bold", label: "Bold (Ctrl+B)", icon: Bold },
+  { id: "italic", label: "Italic (Ctrl+I)", icon: Italic },
+  { id: "heading", label: "Heading", icon: Heading2 },
+  { id: "bullets", label: "Bulleted list", icon: List },
+  { id: "numbers", label: "Numbered list", icon: ListOrdered },
+  { id: "checklist", label: "Checklist", icon: CheckSquare },
+  { id: "quote", label: "Quote", icon: Quote },
+  { id: "code", label: "Code", icon: Code },
+  { id: "link", label: "Link", icon: Link2 },
+] as const;
+type ToolId = (typeof TOOLBAR)[number]["id"];
+const SAVE_DELAY = 400;
+
+export function NoteEditor({
+  note,
+  data,
+  onBack,
+  onOpenNote,
+}: {
+  note: Note;
+  data: NotesData;
+  onBack: () => void;
+  onOpenNote: (id: string) => void;
+}) {
+  const db = useDb();
+  const notify = useToast();
+  const [title, setTitle] = useState(note.title);
+  const [content, setContent] = useState(note.content);
+  const [mode, setMode] = useState<Mode>(() =>
+    typeof window !== "undefined" ? ((localStorage.getItem("nook:editor-mode") as Mode) ?? "write") : "write",
+  );
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const dirty = useRef(false);
+  const lastPending = useRef<{ title: string; content: string }>({ title: note.title, content: note.content });
+  const lastSaved = useRef({ title: note.title, content: note.content });
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // Adopt changes that arrive from sync while the user is not typing.
+  useEffect(() => {
+    if (dirty.current) return;
+    if (note.title !== lastSaved.current.title || note.content !== lastSaved.current.content) {
+      lastSaved.current = { title: note.title, content: note.content };
+      setTitle(note.title);
+      setContent(note.content);
+    }
+  }, [note.title, note.content]);
+
+  // Flush pending edits when leaving the note.
+  useEffect(() => {
+    const id = note.id;
+    return () => {
+      clearTimeout(timer.current);
+      if (dirty.current) void update(db, "notes", id, lastPending.current);
+    };
+  }, [db, note.id]);
+
+  function scheduleSave(next: { title: string; content: string }) {
+    dirty.current = true;
+    lastPending.current = next;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      lastSaved.current = next;
+      await update(db, "notes", note.id, next);
+      dirty.current = false;
+    }, SAVE_DELAY);
+  }
+
+  const onTitle = (v: string) => {
+    setTitle(v);
+    scheduleSave({ title: v, content });
+  };
+  const onContent = (v: string) => {
+    setContent(v);
+    scheduleSave({ title, content: v });
+  };
+
+  function setModePersist(m: Mode) {
+    setMode(m);
+    localStorage.setItem("nook:editor-mode", m);
+  }
+
+  /** Wraps the selection (or inserts a placeholder) with Markdown syntax. */
+  function wrap(before: string, after = before, placeholder = "text") {
+    const el = textarea.current;
+    if (!el) return;
+    const { selectionStart: s, selectionEnd: e } = el;
+    const selected = content.slice(s, e) || placeholder;
+    const next = content.slice(0, s) + before + selected + after + content.slice(e);
+    onContent(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(s + before.length, s + before.length + selected.length);
+    });
+  }
+
+  /** Adds a prefix to every selected line (lists, quotes, headings). */
+  function prefixLines(prefix: string | ((i: number) => string)) {
+    const el = textarea.current;
+    if (!el) return;
+    const { selectionStart: s, selectionEnd: e } = el;
+    const lineStart = content.lastIndexOf("\n", s - 1) + 1;
+    const block = content.slice(lineStart, e);
+    const lines = block.split("\n");
+    const out = lines.map((l, i) => (typeof prefix === "function" ? prefix(i) : prefix) + l).join("\n");
+    onContent(content.slice(0, lineStart) + out + content.slice(e));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + out.length);
+    });
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      wrap("**");
+    } else if (mod && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      wrap("_");
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      wrap("  ", "", "");
+    } else if (e.key === "Enter" && !e.shiftKey) {
+      // Continue lists on Enter.
+      const el = e.currentTarget;
+      const s = el.selectionStart;
+      const lineStart = content.lastIndexOf("\n", s - 1) + 1;
+      const line = content.slice(lineStart, s);
+      const m = line.match(/^(\s*)([-*+] \[[ xX]\] |[-*+] |(\d+)\. )/);
+      if (!m) return;
+      e.preventDefault();
+      if (line.trim() === m[2].trim()) {
+        // Empty list item: end the list.
+        const next = content.slice(0, lineStart) + content.slice(s);
+        onContent(next);
+        requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
+        return;
+      }
+      const marker = m[3] ? `${Number(m[3]) + 1}. ` : m[2].replace(/\[[xX]\]/, "[ ]");
+      const insert = `\n${m[1]}${marker}`;
+      onContent(content.slice(0, s) + insert + content.slice(el.selectionEnd));
+      requestAnimationFrame(() => el.setSelectionRange(s + insert.length, s + insert.length));
+    }
+  }
+
+  const tags = data.tagsByNote.get(note.id) ?? [];
+  const titleToId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of data.notes) {
+      if (n.deletedAt === null) map.set(displayTitle(n.title, n.content).toLowerCase(), n.id);
+    }
+    return map;
+  }, [data.notes]);
+  const resolveWiki = (t: string) => {
+    const id = titleToId.get(t.toLowerCase());
+    return id ? `/app/notes?id=${id}` : null;
+  };
+  const myTitle = displayTitle(title, content).toLowerCase();
+  const backlinks = useMemo(
+    () =>
+      data.notes.filter(
+        (n) =>
+          n.id !== note.id &&
+          n.deletedAt === null &&
+          wikiLinks(n.content).some((l) => l.toLowerCase() === myTitle),
+      ),
+    [data.notes, note.id, myTitle],
+  );
+  const cardCount = useLiveQuery(
+    () => db.cards.where("noteId").equals(note.id).filter((c) => c.deletedAt === null).count(),
+    [db, note.id],
+    0,
+  );
+  const inTrash = note.deletedAt !== null;
+  const words = wordCount(content);
+
+  function exportMarkdown() {
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeFileName(displayTitle(title, content))}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function runTool(id: ToolId) {
+    switch (id) {
+      case "bold": return wrap("**");
+      case "italic": return wrap("_");
+      case "heading": return prefixLines("## ");
+      case "bullets": return prefixLines("- ");
+      case "numbers": return prefixLines((i) => `${i + 1}. `);
+      case "checklist": return prefixLines("- [ ] ");
+      case "quote": return prefixLines("> ");
+      case "code": return wrap("`");
+      case "link": return wrap("[", "](https://)", "link text");
+    }
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {inTrash && (
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-danger-soft px-4 py-2 text-sm text-danger">
+          This note is in the trash.
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => void restoreNote(db, note.id)}>
+              <RotateCcw size={14} /> Restore
+            </Button>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
+        <IconButton label="Back to list" onClick={onBack} className="lg:hidden">
+          <ArrowLeft size={18} />
+        </IconButton>
+        <select
+          aria-label="Notebook"
+          value={note.notebookId ?? ""}
+          onChange={(e) => void update(db, "notes", note.id, { notebookId: e.target.value || null })}
+          className="h-8 max-w-[10rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm text-muted hover:border-border"
+        >
+          <option value="">Unfiled</option>
+          {data.notebooks.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.name}
+            </option>
+          ))}
+        </select>
+        <div className="ml-auto flex items-center gap-0.5">
+          <div className="mr-1 hidden rounded-lg border border-border p-0.5 sm:flex" role="group" aria-label="Editor mode">
+            {([
+              ["write", PenLine, "Write"],
+              ["split", Columns2, "Split"],
+              ["preview", Eye, "Preview"],
+            ] as const).map(([m, Icon, label]) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                title={label}
+                onClick={() => setModePersist(m)}
+                className={cn("rounded-md p-1.5", mode === m ? "bg-surface-2 text-fg" : "text-muted hover:text-fg")}
+              >
+                <Icon size={15} />
+              </button>
+            ))}
+          </div>
+          <IconButton label={mode === "preview" ? "Edit" : "Preview"} className="sm:hidden" onClick={() => setModePersist(mode === "preview" ? "write" : "preview")}>
+            {mode === "preview" ? <PenLine size={16} /> : <Eye size={16} />}
+          </IconButton>
+          <IconButton label="Make flashcards" onClick={() => setCardsOpen(true)}>
+            <Brain size={16} />
+          </IconButton>
+          <IconButton label={note.pinned ? "Unpin" : "Pin"} onClick={() => void update(db, "notes", note.id, { pinned: !note.pinned })}>
+            {note.pinned ? <PinOff size={16} /> : <Pin size={16} />}
+          </IconButton>
+          <IconButton
+            label={note.archived ? "Unarchive" : "Archive"}
+            onClick={() => {
+              void update(db, "notes", note.id, { archived: !note.archived });
+              notify(note.archived ? "Moved out of the archive." : "Archived.");
+            }}
+          >
+            {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+          </IconButton>
+          <IconButton label="Download as Markdown" onClick={exportMarkdown}>
+            <Download size={16} />
+          </IconButton>
+          {!inTrash && (
+            <IconButton
+              label="Move to trash"
+              onClick={async () => {
+                await deleteNote(db, note.id);
+                notify("Moved to trash.", { action: { label: "Undo", run: () => void restoreNote(db, note.id) } });
+                onBack();
+              }}
+            >
+              <Trash2 size={16} />
+            </IconButton>
+          )}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("mx-auto px-5 py-6 sm:px-8", mode === "split" ? "max-w-none" : "max-w-3xl")}>
+          <input
+            value={title}
+            onChange={(e) => onTitle(e.target.value)}
+            placeholder="Title"
+            aria-label="Title"
+            maxLength={500}
+            className="w-full bg-transparent font-serif text-3xl font-medium tracking-tight outline-none placeholder:text-muted/50"
+          />
+          <TagEditor
+            noteId={note.id}
+            tagIds={tags}
+            data={data}
+          />
+
+          {mode !== "preview" && (
+            <div className="sticky top-0 z-10 -mx-2 mt-4 flex flex-wrap gap-0.5 bg-bg/95 px-1 py-1 backdrop-blur">
+              {TOOLBAR.map(({ id, label, icon: Icon }) => (
+                <IconButton key={id} label={label} onClick={() => runTool(id)}>
+                  <Icon size={15} />
+                </IconButton>
+              ))}
+            </div>
+          )}
+
+          <div className={cn("mt-2", mode === "split" && "grid gap-6 lg:grid-cols-2")}>
+            {mode !== "preview" && (
+              <textarea
+                ref={textarea}
+                value={content}
+                onChange={(e) => onContent(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={"Start writing… Markdown works here.\n\nTip: write `Question :: Answer` to turn a line into a flashcard, and [[Note title]] to link notes."}
+                aria-label="Note content"
+                spellCheck
+                className="min-h-[60vh] w-full resize-none bg-transparent font-mono text-[14.5px] leading-7 outline-none placeholder:text-muted/60"
+                style={{ fieldSizing: "content" } as React.CSSProperties}
+              />
+            )}
+            {mode !== "write" && (
+              <div className={cn(mode === "split" && "border-border lg:border-l lg:pl-6")}>
+                {content.trim() ? (
+                  <Markdown source={content} resolveWiki={resolveWiki} />
+                ) : (
+                  <p className="text-sm text-muted">Nothing to preview yet.</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {backlinks.length > 0 && (
+            <section className="mt-10 border-t border-border pt-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Linked from</h3>
+              <ul className="flex flex-wrap gap-2">
+                {backlinks.map((b) => (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenNote(b.id)}
+                      className="rounded-lg border border-border px-2.5 py-1 text-sm hover:bg-surface-2"
+                    >
+                      {displayTitle(b.title, b.content)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 border-t border-border px-4 py-1.5 text-xs text-muted">
+        <span>{words} word{words === 1 ? "" : "s"}</span>
+        {cardCount > 0 && <span>{cardCount} flashcard{cardCount === 1 ? "" : "s"}</span>}
+        <span className="ml-auto">Edited {relativeTime(note.updatedAt)}</span>
+      </div>
+
+      <MakeCardsDialog open={cardsOpen} onClose={() => setCardsOpen(false)} note={{ ...note, title, content }} />
+    </div>
+  );
+}
+
+function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[]; data: NotesData }) {
+  const db = useDb();
+  const [value, setValue] = useState("");
+  const [open, setOpen] = useState(false);
+  const current = tagIds.map((id) => data.tagById.get(id)).filter((t) => t !== undefined);
+  const suggestions = data.tags.filter(
+    (t) => !tagIds.includes(t.id) && t.name.toLowerCase().includes(value.trim().toLowerCase().replace(/^#/, "")),
+  );
+
+  async function add(name: string) {
+    const clean = name.trim().replace(/^#/, "");
+    if (!clean) return;
+    const tag = await ensureTag(db, clean);
+    await setNoteTags(db, noteId, [...new Set([...tagIds, tag.id])]);
+    setValue("");
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {current.map((t) => (
+        <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted">
+          <TagDot color={t.color} />
+          {t.name}
+          <button
+            type="button"
+            aria-label={`Remove tag ${t.name}`}
+            onClick={() => void setNoteTags(db, noteId, tagIds.filter((x) => x !== t.id))}
+            className="hover:text-fg"
+          >
+            <X size={12} />
+          </button>
+        </span>
+      ))}
+      <div className="relative">
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              void add(value);
+            } else if (e.key === "Backspace" && !value && tagIds.length) {
+              void setNoteTags(db, noteId, tagIds.slice(0, -1));
+            }
+          }}
+          placeholder={current.length ? "Add tag" : "+ Add tags"}
+          aria-label="Add tag"
+          className="h-6 w-28 bg-transparent text-xs outline-none placeholder:text-muted/70"
+        />
+        {open && (suggestions.length > 0 || value.trim()) && (
+          <ul className="absolute left-0 top-7 z-20 max-h-48 w-48 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+            {suggestions.slice(0, 8).map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void add(t.name)}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-2"
+                >
+                  <TagDot color={t.color} /> {t.name}
+                </button>
+              </li>
+            ))}
+            {value.trim() && !data.tags.some((t) => t.name.toLowerCase() === value.trim().toLowerCase().replace(/^#/, "")) && (
+              <li>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void add(value)}
+                  className="w-full rounded px-2 py-1 text-left text-xs text-accent hover:bg-surface-2"
+                >
+                  Create “{value.trim().replace(/^#/, "")}”
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MakeCardsDialog({ open, onClose, note }: { open: boolean; onClose: () => void; note: Note }) {
+  const db = useDb();
+  const notify = useToast();
+  const decks = useLiveQuery(() => db.decks.filter((d) => d.deletedAt === null).toArray(), [db], []);
+  const [deckId, setDeckId] = useState<string>("");
+  const found = useMemo(() => (open ? extractCards(note.content) : []), [open, note.content]);
+  const chosenDeck = deckId || decks[0]?.id || "";
+
+  async function run() {
+    let target = chosenDeck;
+    if (!target) target = (await createDeck(db, displayTitle(note.title, note.content))).id;
+    // Make sure the latest text is saved before extracting.
+    await update(db, "notes", note.id, { title: note.title, content: note.content });
+    const added = await generateCardsFromNote(db, note, target);
+    notify(added ? `Added ${added} flashcard${added === 1 ? "" : "s"}.` : "These cards already exist.");
+    onClose();
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Make flashcards from this note"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={found.length === 0} onClick={() => void run()}>
+            Add {found.length || ""} card{found.length === 1 ? "" : "s"}
+          </Button>
+        </>
+      }
+    >
+      {found.length === 0 ? (
+        <div className="space-y-3 text-sm text-muted">
+          <p>No flashcards found in this note yet. Write them in either format:</p>
+          <pre className="rounded-lg bg-surface-2 p-3 font-mono text-xs text-fg">
+            {"Capital of Kenya :: Nairobi\n\nQ: What is a closure?\nA: A function bundled with\n   its surrounding state."}
+          </pre>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <label className="block text-sm">
+            <span className="mb-1.5 block font-medium">Deck</span>
+            <select
+              value={chosenDeck}
+              onChange={(e) => setDeckId(e.target.value)}
+              className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm"
+            >
+              {decks.length === 0 && <option value="">New deck: {displayTitle(note.title, note.content)}</option>}
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+            {found.map((c, i) => (
+              <li key={i} className="grid grid-cols-2 gap-3 px-3 py-2">
+                <span className="font-medium">{c.front}</span>
+                <span className="whitespace-pre-line text-muted">{c.back}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted">Cards already made from this note are skipped.</p>
+        </div>
+      )}
+    </Modal>
+  );
+}

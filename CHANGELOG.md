@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to Nook are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-15
+
+### Added
+
+- Email and password accounts with HTTP-only signed session cookies and sign-out on all devices.
+- Local-first data layer in IndexedDB with an outbox, and a sync API backed by Postgres (last-write-wins, soft deletes, paged incremental pulls).
+- Markdown notes with write, split and preview modes, toolbar, shortcuts, list continuation and autosave.
+- Nested notebooks, coloured tags, pinning, archive, and trash with undo.
+- `[[Wiki links]]` between notes with backlinks.
+- Full-text search across notes, bookmarks and cards with typo tolerance, filters and highlighted snippets; Ctrl/⌘+K command palette.
+- Decks and flashcards; generate cards from `Question :: Answer` and `Q:`/`A:` lines in notes.
+- Spaced-repetition scheduler with learning steps, lapses and ease; keyboard review sessions with undo.
+- Study statistics: due counts, streak, retention, 30-day history, 7-day forecast.
+- Bookmarks with tags, notes and a reading list.
+- Installable offline PWA with a service worker.
+- JSON backup and merge-restore; Markdown zip export.
+- Light and dark themes; responsive layout with mobile navigation.
+- CI workflow, deployment guide and architecture documentation.

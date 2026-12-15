@@ -1,0 +1,89 @@
+# Architecture
+
+Nook is a local-first web app. The browser holds a full copy of the user's data in IndexedDB; every screen reads and writes that copy. A background sync exchanges changes with a Postgres database through a single API endpoint. The server is the meeting point between devices, not something the UI waits on.
+
+```
+ Browser (per device)                                   Server (Next.js on Vercel)
+ ┌───────────────────────────────┐                     ┌──────────────────────────────┐
+ │ React screens                 │                     │ /api/auth/*  sessions        │
+ │   │ live queries              │                     │ /api/sync    push + pull ────┼──► Postgres
+ │   ▼                           │   POST /api/sync    │                              │
+ │ IndexedDB (Dexie)  ◄──────────┼──── JSON ──────────►│ zod validation, LWW upsert,  │
+ │   records + outbox + cursor   │                     │ per-user advisory lock       │
+ │ MiniSearch index (memory)     │                     └──────────────────────────────┘
+ │ Service worker (app shell)    │
+ └───────────────────────────────┘
+```
+
+## Data model
+
+All synced records share bookkeeping fields: a client-generated UUID `id`, `createdAt`, `updatedAt` and a nullable `deletedAt` (epoch milliseconds).
+
+| Collection | Purpose | Relationships |
+| --- | --- | --- |
+| `notebooks` | Folders for notes | `parentId` → notebook (nesting) |
+| `notes` | Markdown notes | `notebookId` → notebook |
+| `tags` | Labels with a colour | |
+| `noteTags` | Note–tag links, id `noteId:tagId` | many-to-many |
+| `decks` | Groups of cards | |
+| `cards` | Flashcards plus their scheduling state | `deckId` → deck, `noteId` → source note |
+| `reviewLogs` | One row per answer, append-only | `cardId` → card |
+| `bookmarks` | Saved links | `notebookId` → notebook |
+
+On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, for example), and deleting a notebook moves its notes to Unfiled rather than deleting them.
+
+## Sync protocol
+
+One endpoint, `POST /api/sync`, takes `{ cursor, changes }` and returns `{ cursor, changes, more }`.
+
+**Client side** (`src/lib/sync/client.ts`)
+
+1. Every local write goes through `save()`, which updates the record and adds `collection:id` to an **outbox** in the same IndexedDB transaction, so a change can never be lost between the two.
+2. A sync sends the outbox records (batched under ~2 MB) together with the last **cursor**.
+3. When the response arrives, outbox entries are cleared only for records that did not change again while the request was in flight.
+4. Incoming records are applied unless the device has an unsent edit that is newer.
+5. The loop repeats while the server reports `more` or the outbox still has entries.
+
+Sync runs at startup, 1.5 s after local edits, when the browser comes back online, when the tab becomes visible, and every minute.
+
+**Server side** (`src/server/sync.ts`)
+
+1. Validates the body with zod; unknown fields (such as a forged `userId`) are stripped.
+2. Takes a per-user transaction-scoped advisory lock, so one user's syncs are serialised and a pull can never skip a sequence number that commits later.
+3. Upserts each pushed record only if `excluded.updated_at > stored.updated_at` (last write wins). Every successful write takes a new value from the global `sync_seq` sequence.
+4. Returns the stored winner for any pushed record that lost, so the device converges.
+5. Returns rows with `seq > cursor`, oldest first, capped per collection, and a new cursor. When a pull is truncated the cursor stops at the first row not sent, so paging never skips data.
+
+**Conflicts**: last write wins per record, by `updatedAt`. Local writes always increase `updatedAt` past the previous value. A delete is an update with `deletedAt` set, so it follows the same rule, and an edit made after a delete restores the record. This is predictable and sufficient for a single person's data across devices; field-level merging of concurrent edits to the same note is on the roadmap.
+
+The protocol is covered by integration tests that run two simulated browsers (fake IndexedDB) against the real server logic on PGlite: offline edits, concurrent edits, newer-unsent edits, deletes, idempotency and paging.
+
+## Offline strategy
+
+- All `/app/*` screens are prerendered as static shells and render their content from IndexedDB in the browser.
+- `public/sw.js` precaches the app shell pages and the build assets they reference, serves navigations network-first with a cache fallback, and serves content-hashed `/_next/static` assets cache-first. API calls are never cached.
+- The signed-in user is cached in `localStorage`, so the app opens offline; the server remains the authority whenever it is reachable.
+- Each account has its own IndexedDB database (`nook-<userId>`). Signing out deletes the device copy after a final sync, and warns first if changes have not uploaded.
+
+## Search
+
+`src/lib/search/index.ts` wraps MiniSearch. The index is built in memory from the local database and kept in step incrementally (only changed documents are re-indexed). Titles are boosted over body text, queries match by prefix and tolerate typos in words longer than four letters, and all words must match before falling back to any-word matching. Filters by type, notebook and tag are applied on indexed metadata. Because the index is local, search works offline and never sends note contents to the server.
+
+## Spaced repetition
+
+`src/lib/srs/scheduler.ts` is a pure function `schedule(state, rating, now)`:
+
+- New cards go through learning steps (1 and 10 minutes by default) before graduating to a 1-day interval, or 4 days with Easy.
+- Review intervals grow by the card's ease factor (starting at 2.5). Hard lowers ease by 0.15 and grows the interval by 1.2×; Easy raises ease by 0.15 and adds a 1.3× bonus; Again is a lapse that lowers ease by 0.2, halves the interval, and sends the card through relearning.
+- Reviewing late credits part of the extra time the card was remembered.
+- Intervals are kept strictly ordered (Hard < Good < Easy) and capped at 100 years; ease never drops below 1.3.
+
+`src/lib/srs/queue.ts` builds the daily queue (learning, then most-overdue reviews, then new cards), applies daily limits minus what was already studied today, and computes statistics (streak, retention, history, forecast) in the user's local time zone.
+
+## Security notes
+
+- Passwords are hashed with bcrypt (cost 12); unknown emails take the same time as wrong passwords.
+- Sessions are HS256-signed JWTs in an HTTP-only, `SameSite=Lax`, `Secure` (in production) cookie. Each user has a session version; "Sign out of all devices" bumps it and invalidates every existing session.
+- State-changing endpoints require a JSON content type and a same-origin `Origin` header.
+- Note Markdown is rendered without raw HTML, and external links open with `rel="noopener noreferrer nofollow"`. Bookmarks only link out for `http(s)` URLs.
+- Standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.ts`.

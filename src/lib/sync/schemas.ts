@@ -1,0 +1,142 @@
+import { z } from "zod";
+import type { CollectionName } from "../model";
+
+/**
+ * Validation for records crossing the network. The server never trusts a
+ * client payload: every pushed record is parsed against these schemas, and
+ * unknown fields are stripped.
+ */
+
+const ts = z.number().int().nonnegative().max(8.64e15);
+const id = z.string().min(1).max(100);
+
+const syncFields = {
+  id,
+  createdAt: ts,
+  updatedAt: ts,
+  deletedAt: ts.nullable(),
+};
+
+export const notebookSchema = z.object({
+  ...syncFields,
+  name: z.string().max(200),
+  parentId: id.nullable(),
+  icon: z.string().max(16).nullable(),
+  sortOrder: z.number().finite(),
+});
+
+export const noteSchema = z.object({
+  ...syncFields,
+  notebookId: id.nullable(),
+  title: z.string().max(500),
+  content: z.string().max(1_000_000),
+  pinned: z.boolean(),
+  archived: z.boolean(),
+});
+
+export const tagSchema = z.object({
+  ...syncFields,
+  name: z.string().min(1).max(64),
+  color: z.string().max(32),
+});
+
+export const noteTagSchema = z.object({
+  ...syncFields,
+  noteId: id,
+  tagId: id,
+});
+
+export const deckSchema = z.object({
+  ...syncFields,
+  name: z.string().max(200),
+  description: z.string().max(5_000),
+});
+
+const cardState = z.enum(["new", "learning", "review", "relearning"]);
+
+export const cardSchema = z.object({
+  ...syncFields,
+  deckId: id,
+  noteId: id.nullable(),
+  front: z.string().max(20_000),
+  back: z.string().max(20_000),
+  suspended: z.boolean(),
+  state: cardState,
+  due: ts,
+  interval: z.number().finite().nonnegative(),
+  ease: z.number().finite().positive(),
+  reps: z.number().int().nonnegative(),
+  lapses: z.number().int().nonnegative(),
+  step: z.number().int().nonnegative(),
+  lastReviewedAt: ts.nullable(),
+});
+
+export const reviewLogSchema = z.object({
+  ...syncFields,
+  cardId: id,
+  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  reviewedAt: ts,
+  stateBefore: cardState,
+  intervalBefore: z.number().finite().nonnegative(),
+  intervalAfter: z.number().finite().nonnegative(),
+  durationMs: z.number().int().nonnegative().max(86_400_000),
+});
+
+export const bookmarkSchema = z.object({
+  ...syncFields,
+  url: z.string().max(2_048),
+  title: z.string().max(500),
+  description: z.string().max(5_000),
+  notebookId: id.nullable(),
+  tags: z.array(z.string().max(64)).max(50),
+  read: z.boolean(),
+});
+
+export const collectionSchemas = {
+  notebooks: notebookSchema,
+  notes: noteSchema,
+  tags: tagSchema,
+  noteTags: noteTagSchema,
+  decks: deckSchema,
+  cards: cardSchema,
+  reviewLogs: reviewLogSchema,
+  bookmarks: bookmarkSchema,
+} satisfies Record<CollectionName, z.ZodType>;
+
+/** Most records a client may push in one request, across all collections. */
+export const MAX_PUSH = 2_000;
+
+const changeSet = z
+  .object(
+    Object.fromEntries(
+      Object.entries(collectionSchemas).map(([k, s]) => [k, z.array(s).optional()]),
+    ) as { [K in CollectionName]: z.ZodOptional<z.ZodArray<(typeof collectionSchemas)[K]>> },
+  )
+  .refine(
+    (c) => Object.values(c).reduce((n, list) => n + (list?.length ?? 0), 0) <= MAX_PUSH,
+    { message: `At most ${MAX_PUSH} records per request` },
+  );
+
+export const syncRequestSchema = z.object({
+  cursor: z.number().int().nonnegative(),
+  changes: changeSet,
+});
+
+export type SyncRequest = z.infer<typeof syncRequestSchema>;
+export type ChangeSet = z.infer<typeof changeSet>;
+
+export interface SyncResponse {
+  cursor: number;
+  changes: ChangeSet;
+  /** True when the server has more changes than fit in this response. */
+  more: boolean;
+}
+
+export const credentialsSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(8, "Use at least 8 characters").max(200),
+});
+
+export const registerSchema = credentialsSchema.extend({
+  name: z.string().trim().min(1, "Tell us your name").max(100),
+});

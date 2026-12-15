@@ -1,0 +1,134 @@
+/**
+ * Domain model shared by the browser (IndexedDB) and the server (Postgres).
+ *
+ * Every synced record carries the same bookkeeping fields:
+ * - `id`         client-generated UUID, so records can be created offline
+ * - `createdAt`  epoch milliseconds
+ * - `updatedAt`  epoch milliseconds, used for last-write-wins conflict resolution
+ * - `deletedAt`  epoch milliseconds or null; deletes are soft so they can sync
+ */
+
+export interface SyncFields {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** A notebook. Notebooks nest through `parentId` to act as folders. */
+export interface Notebook extends SyncFields {
+  name: string;
+  parentId: string | null;
+  icon: string | null;
+  sortOrder: number;
+}
+
+export interface Note extends SyncFields {
+  notebookId: string | null;
+  title: string;
+  /** Markdown source. */
+  content: string;
+  pinned: boolean;
+  archived: boolean;
+}
+
+export interface Tag extends SyncFields {
+  name: string;
+  color: string;
+}
+
+/** Many-to-many link between notes and tags. `id` is `${noteId}:${tagId}`. */
+export interface NoteTag extends SyncFields {
+  noteId: string;
+  tagId: string;
+}
+
+export interface Deck extends SyncFields {
+  name: string;
+  description: string;
+}
+
+export type CardState = "new" | "learning" | "review" | "relearning";
+
+export interface SrsState {
+  state: CardState;
+  /** When the card is next due, epoch ms. */
+  due: number;
+  /** Current interval in days (0 while learning). */
+  interval: number;
+  /** Ease factor, e.g. 2.5. */
+  ease: number;
+  reps: number;
+  lapses: number;
+  /** Index into the learning or relearning steps. */
+  step: number;
+  lastReviewedAt: number | null;
+}
+
+export interface Card extends SyncFields, SrsState {
+  deckId: string;
+  /** Optional source note the card was created from. */
+  noteId: string | null;
+  front: string;
+  back: string;
+  suspended: boolean;
+}
+
+export type Rating = 1 | 2 | 3 | 4; // again, hard, good, easy
+
+export interface ReviewLog extends SyncFields {
+  cardId: string;
+  rating: Rating;
+  reviewedAt: number;
+  stateBefore: CardState;
+  intervalBefore: number;
+  intervalAfter: number;
+  durationMs: number;
+}
+
+export interface Bookmark extends SyncFields {
+  url: string;
+  title: string;
+  description: string;
+  notebookId: string | null;
+  tags: string[];
+  read: boolean;
+}
+
+export interface Collections {
+  notebooks: Notebook;
+  notes: Note;
+  tags: Tag;
+  noteTags: NoteTag;
+  decks: Deck;
+  cards: Card;
+  reviewLogs: ReviewLog;
+  bookmarks: Bookmark;
+}
+
+export type CollectionName = keyof Collections;
+
+export const COLLECTIONS: CollectionName[] = [
+  "notebooks",
+  "notes",
+  "tags",
+  "noteTags",
+  "decks",
+  "cards",
+  "reviewLogs",
+  "bookmarks",
+];
+
+export type AnyRecord = Collections[CollectionName];
+
+export function newId(): string {
+  return crypto.randomUUID();
+}
+
+export function syncFields(now = Date.now()): SyncFields {
+  return { id: newId(), createdAt: now, updatedAt: now, deletedAt: null };
+}
+
+export function noteTagId(noteId: string, tagId: string): string {
+  return `${noteId}:${tagId}`;
+}

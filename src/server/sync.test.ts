@@ -1,0 +1,133 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Note, Tag } from "@/lib/model";
+import { syncRequestSchema } from "@/lib/sync/schemas";
+import { EmailTakenError, createUser, verifyCredentials } from "./auth/users";
+import { resetDbForTests } from "./db/client";
+import { PULL_LIMIT, syncForUser } from "./sync";
+
+const note = (over: Partial<Note> = {}): Note => ({
+  id: "n1",
+  createdAt: 1000,
+  updatedAt: 1000,
+  deletedAt: null,
+  notebookId: null,
+  title: "Hello",
+  content: "# Hello",
+  pinned: false,
+  archived: false,
+  ...over,
+});
+
+let alice: string;
+let bob: string;
+
+beforeAll(async () => {
+  resetDbForTests();
+  alice = (await createUser({ email: "alice@example.com", name: "Alice", password: "correct horse" })).id;
+  bob = (await createUser({ email: "bob@example.com", name: "Bob", password: "battery staple" })).id;
+}, 60_000);
+
+describe("accounts", () => {
+  it("verifies the right password only", async () => {
+    expect(await verifyCredentials("alice@example.com", "correct horse")).toMatchObject({ name: "Alice" });
+    expect(await verifyCredentials("alice@example.com", "wrong password")).toBeNull();
+    expect(await verifyCredentials("nobody@example.com", "correct horse")).toBeNull();
+  });
+
+  it("rejects a duplicate email", async () => {
+    await expect(
+      createUser({ email: "alice@example.com", name: "A2", password: "whatever1" }),
+    ).rejects.toBeInstanceOf(EmailTakenError);
+  });
+});
+
+describe("sync", () => {
+  it("round-trips pushed records to another device", async () => {
+    const first = await syncForUser(alice, { cursor: 0, changes: { notes: [note()] } });
+    // The pushing device does not get its own write echoed back.
+    expect(first.changes.notes).toBeUndefined();
+    expect(first.cursor).toBeGreaterThan(0);
+
+    const other = await syncForUser(alice, { cursor: 0, changes: {} });
+    expect(other.changes.notes).toEqual([note()]);
+    expect(other.more).toBe(false);
+
+    const again = await syncForUser(alice, { cursor: other.cursor, changes: {} });
+    expect(again.changes).toEqual({});
+  });
+
+  it("keeps the newest write and returns the winner to the loser", async () => {
+    await syncForUser(alice, { cursor: 0, changes: { notes: [note({ id: "n2", updatedAt: 5000, title: "newer" })] } });
+    const res = await syncForUser(alice, {
+      cursor: 0,
+      changes: { notes: [note({ id: "n2", updatedAt: 4000, title: "stale" })] },
+    });
+    const n2 = res.changes.notes?.find((n) => n.id === "n2");
+    expect(n2?.title).toBe("newer");
+  });
+
+  it("syncs soft deletes", async () => {
+    const before = await syncForUser(alice, { cursor: 0, changes: {} });
+    await syncForUser(alice, {
+      cursor: before.cursor,
+      changes: { notes: [note({ updatedAt: 9000, deletedAt: 9000 })] },
+    });
+    const after = await syncForUser(alice, { cursor: before.cursor, changes: {} });
+    expect(after.changes.notes).toEqual([note({ updatedAt: 9000, deletedAt: 9000 })]);
+  });
+
+  it("isolates users even when ids collide", async () => {
+    await syncForUser(bob, { cursor: 0, changes: { notes: [note({ updatedAt: 99_999, title: "Bob's" })] } });
+    const a = await syncForUser(alice, { cursor: 0, changes: {} });
+    expect(a.changes.notes?.find((n) => n.id === "n1")?.title).toBe("Hello");
+    const b = await syncForUser(bob, { cursor: 0, changes: {} });
+    expect(b.changes.notes).toHaveLength(1);
+  });
+
+  it("pages through large pulls without skipping rows", async () => {
+    const user = (await createUser({ email: "carol@example.com", name: "Carol", password: "password123" })).id;
+    const tags: Tag[] = Array.from({ length: PULL_LIMIT + 120 }, (_, i) => ({
+      id: `t${i}`,
+      createdAt: i,
+      updatedAt: i,
+      deletedAt: null,
+      name: `tag ${i}`,
+      color: "slate",
+    }));
+    const notes = Array.from({ length: 30 }, (_, i) => note({ id: `note${i}` }));
+    for (let i = 0; i < tags.length; i += 400) {
+      await syncForUser(user, { cursor: 0, changes: { tags: tags.slice(i, i + 400) } });
+    }
+    await syncForUser(user, { cursor: 0, changes: { notes } });
+
+    const seen = new Set<string>();
+    let cursor = 0;
+    let calls = 0;
+    for (;;) {
+      const res = await syncForUser(user, { cursor, changes: {} });
+      for (const t of res.changes.tags ?? []) seen.add(`tag:${t.id}`);
+      for (const n of res.changes.notes ?? []) seen.add(`note:${n.id}`);
+      cursor = res.cursor;
+      calls++;
+      if (!res.more) break;
+      expect(calls).toBeLessThan(10);
+    }
+    expect(calls).toBeGreaterThan(1);
+    expect(seen.size).toBe(tags.length + notes.length);
+  });
+});
+
+describe("request validation", () => {
+  it("rejects malformed records", () => {
+    const bad = syncRequestSchema.safeParse({ cursor: 0, changes: { notes: [{ id: "x" }] } });
+    expect(bad.success).toBe(false);
+  });
+
+  it("strips unknown fields such as a forged user id", () => {
+    const parsed = syncRequestSchema.parse({
+      cursor: 0,
+      changes: { notes: [{ ...note(), userId: "someone-else" }] },
+    });
+    expect(parsed.changes.notes?.[0]).not.toHaveProperty("userId");
+  });
+});
