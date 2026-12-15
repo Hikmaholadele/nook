@@ -59,6 +59,6 @@ On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel
 - **One database per environment.** Preview deployments share whatever `DATABASE_URL` they are given; use a separate database (for example a Neon branch) for previews if you want isolation.
 - **Request size.** Vercel functions accept bodies up to 4.5 MB. The sync client batches uploads under about 2 MB, so the only practical limit is a single note over roughly 1 MB of text, which the API rejects.
 - **No email features yet.** There is no email verification or password reset; adding them needs an email provider and is on the roadmap.
-- **No rate limiting on sign-in.** Add Vercel Firewall rules or an edge rate limiter for `/api/auth/login` before wide public use.
+- **Rate limiting is per account and per client address.** The client address comes from `x-forwarded-for`, which Vercel sets. Behind a proxy that does not set it, all clients share one address bucket. For heavy abuse, add Vercel Firewall rules as well.
 - **Clock-based conflict resolution.** Concurrent edits to the same record resolve by the editing device's clock (last write wins). A device with a badly wrong clock can win or lose conflicts unexpectedly.
 - **Service worker in production only.** Offline support is active in production builds, not in `npm run dev`.
