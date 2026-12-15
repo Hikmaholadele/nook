@@ -17,7 +17,7 @@ Use the **pooled** connection string on serverless hosts (Neon: the host contain
 | Setting | Value |
 | --- | --- |
 | Install command | `npm install` (default) |
-| Build command | `npm run build` (default) |
+| Build command | `npm run vercel-build` (detected automatically: migrates in production, then builds) |
 | Output directory | `.next` (default) |
 | Node.js version | 22.x |
 
@@ -42,7 +42,7 @@ DATABASE_URL="postgres://..." npm run db:migrate
 
 Use the direct (non-pooled) connection string for migrations if your provider offers one. Migrations are idempotent; re-running them is safe.
 
-Alternatively, set the Vercel build command to `npm run db:migrate && npm run build` so migrations run on every deploy (this requires `DATABASE_URL` to be available at build time).
+On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel-build.mjs`) applies pending migrations before every **production** build, and fails the build with a clear message if `DATABASE_URL` is missing. Preview builds skip migrations.
 
 ## 5. Deploy and verify
 
