@@ -13,7 +13,7 @@ import {
   type ReviewLog,
   type Tag,
 } from "./model";
-import { initialSrsState, schedule } from "./srs/scheduler";
+import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
 /**
  * Domain operations. UI components call these rather than writing records
@@ -193,8 +193,9 @@ export async function answerCard(
   rating: Rating,
   durationMs: number,
   now = Date.now(),
+  config: SchedulerConfig = DEFAULT_CONFIG,
 ): Promise<{ card: Card; logId: string }> {
-  const next = schedule(card, rating, now);
+  const next = schedule(card, rating, now, config);
   const log: ReviewLog = {
     ...syncFields(now),
     cardId: card.id,

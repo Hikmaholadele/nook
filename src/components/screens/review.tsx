@@ -11,7 +11,8 @@ import { Button, Spinner, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { answerCard, undoAnswer } from "@/lib/actions";
 import type { Card, Rating } from "@/lib/model";
-import { buildQueue, nextCard } from "@/lib/srs/queue";
+import { schedulerConfigFor, studyQueue } from "@/lib/srs/deck-options";
+import { nextCard } from "@/lib/srs/queue";
 import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
 
 export function ReviewScreen() {
@@ -43,8 +44,8 @@ function ReviewSession() {
 
   const deck = deckId ? decks.find((d) => d.id === deckId) : undefined;
   const queue = useMemo(
-    () => buildQueue(cards, logs, tick, settings.limits, deckId ? new Set([deckId]) : undefined),
-    [cards, logs, tick, settings.limits, deckId],
+    () => studyQueue(decks, cards, logs, tick, settings.limits, deckId),
+    [decks, cards, logs, tick, settings.limits, deckId],
   );
   const current = nextCard(queue.cards, tick);
   const currentId = current?.id;
@@ -58,19 +59,25 @@ function ReviewSession() {
     shownAt.current = performance.now();
   }, [currentId]);
 
-  const previews = useMemo(() => (current ? previewIntervals(current, tick) : null), [current, tick]);
+  // Each card follows its own deck's learning steps, also in an all-decks session.
+  const currentDeck = current ? decks.find((d) => d.id === current.deckId) : undefined;
+  const config = useMemo(() => schedulerConfigFor(currentDeck), [currentDeck]);
+  const previews = useMemo(
+    () => (current ? previewIntervals(current, tick, config) : null),
+    [current, tick, config],
+  );
 
   const rate = useCallback(
     async (rating: Rating) => {
       if (!current || !revealed || busy) return;
       setBusy(true);
       const before = current;
-      const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current);
+      const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current, Date.now(), config);
       setHistory((h) => [...h.slice(-19), { before, logId }]);
       setAnswered((n) => n + 1);
       setBusy(false);
     },
-    [current, revealed, busy, db],
+    [current, revealed, busy, db, config],
   );
 
   const undo = useCallback(async () => {

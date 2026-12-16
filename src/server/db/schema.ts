@@ -133,6 +133,11 @@ export const decks = pgTable(
     ...syncColumns(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    // Per-deck study options; null means "use the default".
+    newPerDay: integer("new_per_day"),
+    reviewsPerDay: integer("reviews_per_day"),
+    learningSteps: jsonb("learning_steps").$type<number[]>(),
+    relearningSteps: jsonb("relearning_steps").$type<number[]>(),
   },
   syncIndexes("decks"),
 );

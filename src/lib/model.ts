@@ -43,7 +43,23 @@ export interface NoteTag extends SyncFields {
   tagId: string;
 }
 
-export interface Deck extends SyncFields {
+/**
+ * Per-deck study options. Each one is optional: `null` (or missing, for decks
+ * saved by older versions) means "use the default" from the user's settings
+ * or the scheduler.
+ */
+export interface DeckOptions {
+  /** New cards introduced per day from this deck. */
+  newPerDay?: number | null;
+  /** Review cards shown per day from this deck. */
+  reviewsPerDay?: number | null;
+  /** Learning steps for new cards, in minutes. */
+  learningSteps?: number[] | null;
+  /** Relearning steps after a lapse, in minutes. An empty list skips relearning. */
+  relearningSteps?: number[] | null;
+}
+
+export interface Deck extends SyncFields, DeckOptions {
   name: string;
   description: string;
 }

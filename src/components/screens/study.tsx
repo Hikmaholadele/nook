@@ -9,7 +9,8 @@ import { useStudyData } from "@/components/study/use-study-data";
 import { Button, Card, EmptyState, Input, Modal, Spinner, Textarea } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { createDeck } from "@/lib/actions";
-import { buildQueue, computeStats } from "@/lib/srs/queue";
+import { studyQueue } from "@/lib/srs/deck-options";
+import { computeStats } from "@/lib/srs/queue";
 
 export function StudyScreen() {
   const { db, settings } = useApp();
@@ -18,14 +19,17 @@ export function StudyScreen() {
   const [creating, setCreating] = useState(false);
 
   const stats = useMemo(() => computeStats(cards, logs, now, 30), [cards, logs, now]);
-  const overall = useMemo(() => buildQueue(cards, logs, now, settings.limits), [cards, logs, now, settings.limits]);
+  const overall = useMemo(
+    () => studyQueue(decks, cards, logs, now, settings.limits),
+    [decks, cards, logs, now, settings.limits],
+  );
   const perDeck = useMemo(
     () =>
       new Map(
         decks.map((d) => [
           d.id,
           {
-            queue: buildQueue(cards, logs, now, settings.limits, new Set([d.id])),
+            queue: studyQueue(decks, cards, logs, now, settings.limits, d.id),
             total: cards.filter((c) => c.deckId === d.id).length,
           },
         ]),

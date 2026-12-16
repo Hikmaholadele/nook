@@ -56,6 +56,25 @@ describe("sync", () => {
     expect(again.changes).toEqual({});
   });
 
+  it("round-trips per-deck study options", async () => {
+    const deck = {
+      id: "deck-options",
+      createdAt: 1000,
+      updatedAt: 1000,
+      deletedAt: null,
+      name: "Spanish",
+      description: "",
+      newPerDay: 5,
+      reviewsPerDay: null,
+      learningSteps: [1, 60, 1440],
+      relearningSteps: [],
+    };
+    const before = await syncForUser(bob, { cursor: 0, changes: {} });
+    await syncForUser(bob, { cursor: before.cursor, changes: { decks: [deck] } });
+    const other = await syncForUser(bob, { cursor: before.cursor, changes: {} });
+    expect(other.changes.decks).toEqual([deck]);
+  });
+
   it("keeps the newest write and returns the winner to the loser", async () => {
     await syncForUser(alice, { cursor: 0, changes: { notes: [note({ id: "n2", updatedAt: 5000, title: "newer" })] } });
     const res = await syncForUser(alice, {
