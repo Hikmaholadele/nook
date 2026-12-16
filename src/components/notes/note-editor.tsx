@@ -35,6 +35,7 @@ import {
   setNoteTags,
 } from "@/lib/actions";
 import { extractCards } from "@/lib/cards/extract";
+import { setTaskChecked } from "@/lib/markdown/tasks";
 import { update } from "@/lib/local/repo";
 import type { Note } from "@/lib/model";
 import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
@@ -122,6 +123,12 @@ export function NoteEditor({
   const onContent = (v: string) => {
     setContent(v);
     scheduleSave({ title, content: v });
+  };
+
+  /** Ticks or unticks a task list item clicked in the preview. */
+  const onToggleTask = (line: number, checked: boolean) => {
+    const next = setTaskChecked(content, line, checked);
+    if (next !== null && next !== content) onContent(next);
   };
 
   function setModePersist(m: Mode) {
@@ -374,7 +381,7 @@ export function NoteEditor({
             {mode !== "write" && (
               <div className={cn(mode === "split" && "border-border lg:border-l lg:pl-6")}>
                 {content.trim() ? (
-                  <Markdown source={content} resolveWiki={resolveWiki} />
+                  <Markdown source={content} resolveWiki={resolveWiki} onToggleTask={onToggleTask} />
                 ) : (
                   <p className="text-sm text-muted">Nothing to preview yet.</p>
                 )}
