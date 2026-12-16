@@ -4,9 +4,13 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- Rate limiting for sign-in (per account and per client address) and registration (per client address), backed by a new `auth_rate_limits` table so limits hold across serverless instances. Over-limit requests get `429` with `Retry-After`.
+
 ### Added
 
-- Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
+- Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
 
 ## [0.1.0] - 2026-12-15
 

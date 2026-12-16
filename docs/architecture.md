@@ -86,6 +86,7 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 
 - Passwords are hashed with bcrypt (cost 12); unknown emails take the same time as wrong passwords.
 - Sessions are HS256-signed JWTs in an HTTP-only, `SameSite=Lax`, `Secure` (in production) cookie. Each user has a session version; "Sign out of all devices" bumps it and invalidates every existing session.
+- Sign-in and registration are rate limited with fixed-window counters stored in Postgres (table `auth_rate_limits`), so limits hold across serverless instances: 10 sign-in attempts per account and 50 per client address every 15 minutes, and 10 new accounts per address per hour. A successful sign-in resets the account's counter. Refused requests get `429` with a `Retry-After` header.
 - State-changing endpoints require a JSON content type and a same-origin `Origin` header.
 - Note Markdown is rendered without raw HTML, and external links open with `rel="noopener noreferrer nofollow"`. Bookmarks only link out for `http(s)` URLs.
 - Standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.ts`.
