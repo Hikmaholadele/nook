@@ -30,6 +30,8 @@ All synced records share bookkeeping fields: a client-generated UUID `id`, `crea
 | `reviewLogs` | One row per answer, append-only | `cardId` → card |
 | `bookmarks` | Saved links | `notebookId` → notebook |
 
+Cloze cards are stored as ordinary front/back cards: `src/lib/cards/cloze.ts` expands `{{cN::answer}}` text into one card per cloze number when the cards are created, so review, search, sync and backup need no special cases. Editing one generated card does not change its siblings.
+
 On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, for example), and deleting a notebook moves its notes to Unfiled rather than deleting them.
 
 ## Sync protocol

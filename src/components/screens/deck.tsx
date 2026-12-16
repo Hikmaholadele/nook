@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Brain, FileText, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
 import { useStudyData } from "@/components/study/use-study-data";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, EmptyState, IconButton, Input, Modal, Spinner, Textarea } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, IconButton, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { createCards, deleteDeck, resetCard } from "@/lib/actions";
+import { expandCloze } from "@/lib/cards/cloze";
+import type { ExtractedCard } from "@/lib/cards/extract";
 import { remove, update } from "@/lib/local/repo";
 import type { Card as CardRecord } from "@/lib/model";
 import { formatInterval } from "@/lib/srs/scheduler";
@@ -153,12 +155,13 @@ function DeckView() {
           setEditing(null);
           if (cardParam) router.replace(`/app/study/deck?id=${deck.id}`);
         }}
-        onSave={async (front, back, again) => {
+        onSave={async (cards, again) => {
           if (editing === "new") {
-            await createCards(db, deck.id, [{ front, back }]);
-            notify("Card added.");
+            await createCards(db, deck.id, cards);
+            notify(cards.length === 1 ? "Card added." : `${cards.length} cards added.`);
             if (!again) setEditing(null);
           } else if (editing) {
+            const [{ front, back }] = cards;
             await update(db, "cards", editing.id, { front, back });
             setEditing(null);
           }
@@ -247,7 +250,7 @@ function CardDialog({
 }: {
   card: CardRecord | "new" | null;
   onClose: () => void;
-  onSave: (front: string, back: string, again: boolean) => Promise<void>;
+  onSave: (cards: ExtractedCard[], again: boolean) => Promise<void>;
   onReset: (c: CardRecord) => void;
   onDelete: (c: CardRecord) => void;
 }) {
@@ -265,24 +268,37 @@ function CardForm({
   onDelete,
 }: {
   card: CardRecord | "new";
-  onSave: (front: string, back: string, again: boolean) => Promise<void>;
+  onSave: (cards: ExtractedCard[], again: boolean) => Promise<void>;
   onReset: (c: CardRecord) => void;
   onDelete: (c: CardRecord) => void;
 }) {
   const existing = card === "new" ? null : card;
+  const [kind, setKind] = useState<"basic" | "cloze">("basic");
   const [front, setFront] = useState(existing?.front ?? "");
   const [back, setBack] = useState(existing?.back ?? "");
+  const [clozeText, setClozeText] = useState("");
   const [preview, setPreview] = useState(false);
-  const valid = front.trim() && back.trim();
+  const clozeCards = useMemo(() => (kind === "cloze" ? expandCloze(clozeText) : []), [kind, clozeText]);
+  const cards: ExtractedCard[] = kind === "cloze" ? clozeCards : [{ front, back }];
+  const valid = kind === "cloze" ? clozeCards.length > 0 : Boolean(front.trim() && back.trim());
+  const addLabel = kind === "cloze" && clozeCards.length > 1 ? `Add ${clozeCards.length} cards` : "Add card";
 
   async function submit(again: boolean) {
     if (!valid) return;
-    await onSave(front, back, again);
+    await onSave(cards, again);
     if (again) {
       setFront("");
       setBack("");
+      setClozeText("");
     }
   }
+
+  const submitOnCtrlEnter = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void submit(card === "new");
+    }
+  };
 
   return (
     <form
@@ -292,12 +308,67 @@ function CardForm({
         void submit(false);
       }}
     >
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        {card === "new" ? (
+          <div className="inline-flex rounded-lg border border-border p-0.5 text-xs" role="group" aria-label="Card type">
+            {([
+              ["basic", "Basic"],
+              ["cloze", "Cloze"],
+            ] as const).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kind === k}
+                onClick={() => setKind(k)}
+                className={cn("rounded-md px-2.5 py-1", kind === k ? "bg-surface-2 text-fg" : "text-muted hover:text-fg")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span />
+        )}
         <button type="button" className="text-xs text-accent hover:underline" onClick={() => setPreview((p) => !p)}>
           {preview ? "Edit" : "Preview"}
         </button>
       </div>
-      {preview ? (
+      {kind === "cloze" ? (
+        preview ? (
+          clozeCards.length ? (
+            <ol className="space-y-3" aria-label="Cards that will be added">
+              {clozeCards.map((c, i) => (
+                <li key={i}>
+                  <Card className="space-y-3 p-4">
+                    <Markdown source={c.front} />
+                    <hr className="border-border" />
+                    <Markdown source={c.back} />
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted">No cloze deletions yet.</p>
+          )
+        ) : (
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">Text</span>
+            <Textarea
+              autoFocus
+              value={clozeText}
+              onChange={(e) => setClozeText(e.target.value)}
+              rows={4}
+              placeholder="The {{c1::mitochondria}} is the {{c2::powerhouse}} of the cell."
+              aria-describedby="cloze-help"
+              onKeyDown={submitOnCtrlEnter}
+            />
+            <span id="cloze-help" className="mt-1.5 block text-xs text-muted">
+              Wrap text in {"{{c1::…}}"} to hide it. Each number becomes its own card; add a hint with {"{{c1::answer::hint}}"}.
+              {clozeCards.length > 0 && ` ${clozeCards.length} card${clozeCards.length === 1 ? "" : "s"} will be added.`}
+            </span>
+          </label>
+        )
+      ) : preview ? (
         <Card className="space-y-4 p-5">
           <Markdown source={front || "_Front_"} />
           <hr className="border-border" />
@@ -316,12 +387,7 @@ function CardForm({
               onChange={(e) => setBack(e.target.value)}
               rows={4}
               placeholder="Answer"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void submit(card === "new");
-                }
-              }}
+              onKeyDown={submitOnCtrlEnter}
             />
           </label>
         </>
@@ -352,7 +418,7 @@ function CardForm({
             </Button>
           )}
           <Button type="submit" variant="primary" disabled={!valid}>
-            {card === "new" ? "Add card" : "Save"}
+            {card === "new" ? addLabel : "Save"}
           </Button>
         </div>
       </div>

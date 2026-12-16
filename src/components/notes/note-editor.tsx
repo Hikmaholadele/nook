@@ -534,9 +534,9 @@ function MakeCardsDialog({ open, onClose, note }: { open: boolean; onClose: () =
     >
       {found.length === 0 ? (
         <div className="space-y-3 text-sm text-muted">
-          <p>No flashcards found in this note yet. Write them in either format:</p>
+          <p>No flashcards found in this note yet. Write them in any of these formats:</p>
           <pre className="rounded-lg bg-surface-2 p-3 font-mono text-xs text-fg">
-            {"Capital of Kenya :: Nairobi\n\nQ: What is a closure?\nA: A function bundled with\n   its surrounding state."}
+            {"Capital of Kenya :: Nairobi\n\nQ: What is a closure?\nA: A function bundled with\n   its surrounding state.\n\nThe {{c1::mitochondria}} is the {{c2::powerhouse}} of the cell."}
           </pre>
         </div>
       ) : (

@@ -11,8 +11,13 @@
  *   A: A distributed store can guarantee at most two of
  *      consistency, availability and partition tolerance.
  *
+ * A line with cloze deletions (`The {{c1::answer}} is here`) becomes one card
+ * per cloze number; see `./cloze.ts`.
+ *
  * Lines inside fenced code blocks are ignored.
  */
+
+import { expandCloze, hasCloze } from "./cloze";
 
 export interface ExtractedCard {
   front: string;
@@ -31,6 +36,11 @@ export function extractCards(markdown: string): ExtractedCard[] {
       continue;
     }
     if (inFence) continue;
+
+    if (hasCloze(line)) {
+      cards.push(...expandCloze(line.replace(/^\s*(?:[-*+]\s+)?/, "")));
+      continue;
+    }
 
     const inline = line.match(/^\s*(?:[-*+]\s+)?(.+?)\s+::\s+(.+?)\s*$/);
     if (inline) {
