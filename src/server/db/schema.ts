@@ -44,6 +44,17 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Fixed-window counters for authentication attempts (see
+ * `src/server/auth/rate-limit.ts`). Kept in Postgres rather than memory so the
+ * limit holds across serverless instances.
+ */
+export const authRateLimits = pgTable("auth_rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: bigint("window_start", { mode: "number" }).notNull(),
+  count: integer("count").notNull(),
+});
+
 const ms = (name: string) => bigint(name, { mode: "number" });
 
 function syncColumns() {

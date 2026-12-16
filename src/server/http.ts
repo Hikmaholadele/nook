@@ -22,6 +22,17 @@ function sameOrigin(req: NextRequest): boolean {
   }
 }
 
+/** 429 response telling the client when it may try again. */
+export function tooManyRequests(retryAfterSeconds: number) {
+  const minutes = Math.ceil(retryAfterSeconds / 60);
+  const res = jsonError(
+    429,
+    `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+  );
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
 export async function readJson<T extends z.ZodType>(
   req: NextRequest,
   schema: T,

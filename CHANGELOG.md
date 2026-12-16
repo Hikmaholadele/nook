@@ -4,6 +4,14 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- Rate limiting for sign-in (per account and per client address) and registration (per client address), backed by a new `auth_rate_limits` table so limits hold across serverless instances. Over-limit requests get `429` with `Retry-After`.
+
+### Added
+
+- Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
