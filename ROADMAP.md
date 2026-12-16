@@ -20,7 +20,7 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 - [ ] Click-to-toggle task-list checkboxes in note preview
 - [ ] Drag and drop to reorder and move notebooks and notes
 - [ ] Image attachments in notes (stored as blobs, synced)
-- [ ] Cloze deletion cards (`{{c1::hidden}}`)
+- [x] Cloze deletion cards (`{{c1::hidden}}`)
 - [ ] Per-deck study limits and custom learning steps
 - [ ] Import Markdown files and folders
 - [ ] Keyboard shortcut reference sheet

@@ -4,6 +4,10 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
