@@ -17,7 +17,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Deck study options form: each invalid field now shows its own message under it, is marked invalid for assistive technology (with the message and the "leave blank" hint linked as its description), and receives focus after a failed save. Previously one combined message appeared at the bottom of the form.
+- Task list checkboxes in the note preview are named after their task text, so screen readers announce which item a checkbox ticks instead of a generic "Mark task as done" for every item.
 
 ## [0.1.0] - 2026-12-15
 

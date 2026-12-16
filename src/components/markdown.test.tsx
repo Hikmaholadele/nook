@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { setTaskChecked } from "@/lib/markdown/tasks";
+import { MAX_TASK_LABEL, setTaskChecked } from "@/lib/markdown/tasks";
 import { Markdown, linkWikiRefs } from "./markdown";
 
 const noop = () => {};
@@ -43,5 +43,23 @@ describe("Markdown task lists", () => {
 
   it("ignores checkbox-like text inside code blocks", () => {
     expect(taskLines("```\n- [ ] not a task\n```\n- [ ] real")).toEqual([4]);
+  });
+
+  it("names each checkbox after its task text, leaving out nested items", () => {
+    const source = "- [ ] Buy **oat** milk and [[Recipes|recipes]]\n  - [x] check `fridge`\n\n- [ ] loose item\n";
+    for (const onToggleTask of [undefined, noop]) {
+      const boxes = checkboxes(renderToStaticMarkup(<Markdown source={source} onToggleTask={onToggleTask} />));
+      const labels = boxes.map((box) => /aria-label="([^"]*)"/.exec(box)?.[1]);
+      expect(labels).toEqual(["Buy oat milk and recipes", "check fridge", "loose item"]);
+    }
+  });
+
+  it("shortens very long task names and falls back for empty items", () => {
+    const long = "word ".repeat(100).trim();
+    const boxes = checkboxes(renderToStaticMarkup(<Markdown source={`- [ ] ${long}\n- [ ] \u00a0`} onToggleTask={noop} />));
+    const labels = boxes.map((box) => /aria-label="([^"]*)"/.exec(box)?.[1] ?? "");
+    expect(labels[0].length).toBeLessThanOrEqual(MAX_TASK_LABEL);
+    expect(labels[0].endsWith("…")).toBe(true);
+    expect(labels[1]).toBe("Task");
   });
 });
