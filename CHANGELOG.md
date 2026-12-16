@@ -15,6 +15,10 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
 - Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
 
+### Fixed
+
+- Deck study options form: each invalid field now shows its own message under it, is marked invalid for assistive technology (with the message and the "leave blank" hint linked as its description), and receives focus after a failed save. Previously one combined message appeared at the bottom of the form.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added

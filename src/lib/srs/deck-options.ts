@@ -1,4 +1,4 @@
-import type { Card, Deck, ReviewLog } from "../model";
+import type { Card, Deck, DeckOptions, ReviewLog } from "../model";
 import { buildQueue, type StudyLimits, type StudyQueue } from "./queue";
 import { DEFAULT_CONFIG, type SchedulerConfig } from "./scheduler";
 
@@ -89,4 +89,77 @@ export function studyQueue(
     return buildQueue(cards, logs, now, deckLimits(deck, global), new Set([deckId]));
   }
   return buildQueue(cards, logs, now, global, undefined, deckLimitMap(decks, global));
+}
+
+/** Highest daily limit accepted, matching the global limits in Settings. */
+export const MAX_DAILY_LIMIT = 9_999;
+
+/** The deck settings form fields, as typed. Blank means "use the default". */
+export interface DeckOptionsInput {
+  newPerDay: string;
+  reviewsPerDay: string;
+  learningSteps: string;
+  relearningSteps: string;
+}
+
+export type DeckOptionsErrors = Partial<Record<keyof DeckOptionsInput, string>>;
+
+export type DeckOptionsResult =
+  | { ok: true; options: Required<DeckOptions> }
+  | { ok: false; errors: DeckOptionsErrors };
+
+function parseLimit(text: string): number | null | undefined {
+  const t = text.trim();
+  if (!t) return null;
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = Number(t);
+  return n <= MAX_DAILY_LIMIT ? n : undefined;
+}
+
+/** Text for an optional daily limit field: blank when the deck uses the default. */
+export function limitText(value: number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
+/** Text for an optional steps field: blank when the deck uses the default. */
+export function stepsText(steps: number[] | null | undefined): string {
+  return steps?.length ? formatSteps(steps) : "";
+}
+
+/**
+ * Validates the deck settings form. Returns the options to store (blank
+ * fields become `null`, i.e. "use the default") or one message per invalid
+ * field.
+ */
+export function parseDeckOptions(input: DeckOptionsInput): DeckOptionsResult {
+  const errors: DeckOptionsErrors = {};
+  const limitError = `Enter a whole number from 0 to ${MAX_DAILY_LIMIT}, or leave blank.`;
+  const stepsError = `Write steps like "1m 10m 1h 1d": up to ${MAX_STEPS} steps, each from 1 minute to 30 days.`;
+
+  const newPerDay = parseLimit(input.newPerDay);
+  if (newPerDay === undefined) errors.newPerDay = limitError;
+  const reviewsPerDay = parseLimit(input.reviewsPerDay);
+  if (reviewsPerDay === undefined) errors.reviewsPerDay = limitError;
+  const learningSteps = parseSteps(input.learningSteps);
+  if (!learningSteps) errors.learningSteps = stepsError;
+  const relearningSteps = parseSteps(input.relearningSteps);
+  if (!relearningSteps) errors.relearningSteps = stepsError;
+
+  if (
+    newPerDay === undefined ||
+    reviewsPerDay === undefined ||
+    !learningSteps ||
+    !relearningSteps
+  ) {
+    return { ok: false, errors };
+  }
+  return {
+    ok: true,
+    options: {
+      newPerDay,
+      reviewsPerDay,
+      learningSteps: learningSteps.length ? learningSteps : null,
+      relearningSteps: relearningSteps.length ? relearningSteps : null,
+    },
+  };
 }

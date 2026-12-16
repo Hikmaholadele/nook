@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Brain, FileText, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
@@ -15,7 +15,14 @@ import { expandCloze } from "@/lib/cards/cloze";
 import type { ExtractedCard } from "@/lib/cards/extract";
 import { remove, update } from "@/lib/local/repo";
 import type { Card as CardRecord, Deck, DeckOptions } from "@/lib/model";
-import { MAX_STEPS, formatSteps, parseSteps } from "@/lib/srs/deck-options";
+import {
+  type DeckOptionsErrors,
+  type DeckOptionsInput,
+  formatSteps,
+  limitText,
+  parseDeckOptions,
+  stepsText,
+} from "@/lib/srs/deck-options";
 import type { StudyLimits } from "@/lib/srs/queue";
 import { DEFAULT_CONFIG, formatInterval } from "@/lib/srs/scheduler";
 import { stripMarkdown } from "@/lib/text";
@@ -201,18 +208,14 @@ function DeckView() {
   );
 }
 
-/** Text field value for an optional daily limit: blank means "use the default". */
-function limitText(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
+type OptionField = keyof DeckOptionsInput;
 
-function parseLimit(text: string): number | null | undefined {
-  const t = text.trim();
-  if (!t) return null;
-  if (!/^\d+$/.test(t)) return undefined;
-  const n = Number(t);
-  return n <= 9999 ? n : undefined;
-}
+const OPTION_FIELDS: { field: OptionField; label: string; numeric?: boolean }[] = [
+  { field: "newPerDay", label: "New cards per day", numeric: true },
+  { field: "reviewsPerDay", label: "Reviews per day", numeric: true },
+  { field: "learningSteps", label: "Learning steps" },
+  { field: "relearningSteps", label: "Relearning steps" },
+];
 
 function DeckSettings({
   deck,
@@ -225,35 +228,43 @@ function DeckSettings({
   onSave: (name: string, description: string, options: Required<DeckOptions>) => void;
   onDelete: () => void;
 }) {
+  const idPrefix = useId();
   const [n, setN] = useState(deck.name);
   const [d, setD] = useState(deck.description);
-  const [newPerDay, setNewPerDay] = useState(limitText(deck.newPerDay));
-  const [reviewsPerDay, setReviewsPerDay] = useState(limitText(deck.reviewsPerDay));
-  const [learning, setLearning] = useState(deck.learningSteps?.length ? formatSteps(deck.learningSteps) : "");
-  const [relearning, setRelearning] = useState(deck.relearningSteps?.length ? formatSteps(deck.relearningSteps) : "");
-  const [error, setError] = useState<string | null>(null);
+  const [options, setOptions] = useState<DeckOptionsInput>({
+    newPerDay: limitText(deck.newPerDay),
+    reviewsPerDay: limitText(deck.reviewsPerDay),
+    learningSteps: stepsText(deck.learningSteps),
+    relearningSteps: stepsText(deck.relearningSteps),
+  });
+  const [errors, setErrors] = useState<DeckOptionsErrors>({});
   const [confirm, setConfirm] = useState(false);
+  const fieldRefs = useRef<Partial<Record<OptionField, HTMLInputElement | null>>>({});
+
+  // After a failed save, move focus to the first field that needs fixing. This
+  // runs once the error text is rendered, so screen readers announce it.
+  useEffect(() => {
+    const first = OPTION_FIELDS.find(({ field }) => errors[field]);
+    if (first) fieldRefs.current[first.field]?.focus();
+  }, [errors]);
+
+  const placeholders: Record<OptionField, string> = {
+    newPerDay: `${defaults.newPerDay} (default)`,
+    reviewsPerDay: `${defaults.reviewsPerDay} (default)`,
+    learningSteps: `${formatSteps(DEFAULT_CONFIG.learningSteps)} (default)`,
+    relearningSteps: `${formatSteps(DEFAULT_CONFIG.relearningSteps)} (default)`,
+  };
+  const hintId = `${idPrefix}-hint`;
+  const errorId = (field: OptionField) => `${idPrefix}-${field}-error`;
 
   function submit() {
-    const newLimit = parseLimit(newPerDay);
-    const reviewLimit = parseLimit(reviewsPerDay);
-    if (newLimit === undefined || reviewLimit === undefined) {
-      setError("Daily limits must be whole numbers from 0 to 9999.");
+    const result = parseDeckOptions(options);
+    if (!result.ok) {
+      setErrors(result.errors);
       return;
     }
-    const learningSteps = parseSteps(learning);
-    const relearningSteps = parseSteps(relearning);
-    if (!learningSteps || !relearningSteps) {
-      setError(`Write steps like "1m 10m 1h 1d": up to ${MAX_STEPS} steps, each from 1 minute to 30 days.`);
-      return;
-    }
-    setError(null);
-    onSave(n, d, {
-      newPerDay: newLimit,
-      reviewsPerDay: reviewLimit,
-      learningSteps: learningSteps.length ? learningSteps : null,
-      relearningSteps: relearningSteps.length ? relearningSteps : null,
-    });
+    setErrors({});
+    onSave(n, d, result.options);
   }
 
   return (
@@ -268,48 +279,38 @@ function DeckSettings({
       <Textarea value={d} onChange={(e) => setD(e.target.value)} aria-label="Description" rows={3} placeholder="Description" />
       <fieldset className="space-y-3">
         <legend className="text-sm font-medium">Study options</legend>
-        <p className="text-xs text-muted">Leave a field blank to use the default.</p>
+        <p id={hintId} className="text-xs text-muted">
+          Leave a field blank to use the default.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="mb-1.5 block">New cards per day</span>
-            <Input
-              inputMode="numeric"
-              value={newPerDay}
-              onChange={(e) => setNewPerDay(e.target.value)}
-              placeholder={`${defaults.newPerDay} (default)`}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1.5 block">Reviews per day</span>
-            <Input
-              inputMode="numeric"
-              value={reviewsPerDay}
-              onChange={(e) => setReviewsPerDay(e.target.value)}
-              placeholder={`${defaults.reviewsPerDay} (default)`}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1.5 block">Learning steps</span>
-            <Input
-              value={learning}
-              onChange={(e) => setLearning(e.target.value)}
-              placeholder={`${formatSteps(DEFAULT_CONFIG.learningSteps)} (default)`}
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1.5 block">Relearning steps</span>
-            <Input
-              value={relearning}
-              onChange={(e) => setRelearning(e.target.value)}
-              placeholder={`${formatSteps(DEFAULT_CONFIG.relearningSteps)} (default)`}
-            />
-          </label>
+          {OPTION_FIELDS.map(({ field, label, numeric }) => {
+            const error = errors[field];
+            return (
+              <div key={field} className="text-sm">
+                <label className="block">
+                  <span className="mb-1.5 block">{label}</span>
+                  <Input
+                    ref={(el) => {
+                      fieldRefs.current[field] = el;
+                    }}
+                    inputMode={numeric ? "numeric" : undefined}
+                    value={options[field]}
+                    onChange={(e) => setOptions((o) => ({ ...o, [field]: e.target.value }))}
+                    placeholder={placeholders[field]}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${errorId(field)} ${hintId}` : hintId}
+                    className="aria-invalid:border-danger"
+                  />
+                </label>
+                {error && (
+                  <p id={errorId(field)} className="mt-1 text-xs text-danger">
+                    {error}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
       </fieldset>
       <div className="flex justify-between">
         {confirm ? (

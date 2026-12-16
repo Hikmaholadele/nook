@@ -5,8 +5,11 @@ import {
   deckLimitMap,
   deckLimits,
   formatSteps,
+  limitText,
+  parseDeckOptions,
   parseSteps,
   schedulerConfigFor,
+  stepsText,
   studyQueue,
 } from "./deck-options";
 import { buildQueue } from "./queue";
@@ -76,6 +79,63 @@ describe("parseSteps / formatSteps", () => {
   it("formats steps in the largest exact unit and round-trips", () => {
     expect(formatSteps([1, 10, 90, 120, 1440, 2880])).toBe("1m 10m 90m 2h 1d 2d");
     expect(parseSteps(formatSteps([1, 90, 1440]))).toEqual([1, 90, 1440]);
+  });
+});
+
+describe("parseDeckOptions", () => {
+  const blank = { newPerDay: "", reviewsPerDay: "", learningSteps: "", relearningSteps: "" };
+
+  it("turns blank fields into null (use the default)", () => {
+    expect(parseDeckOptions(blank)).toEqual({
+      ok: true,
+      options: { newPerDay: null, reviewsPerDay: null, learningSteps: null, relearningSteps: null },
+    });
+  });
+
+  it("parses filled fields", () => {
+    const result = parseDeckOptions({
+      newPerDay: " 5 ",
+      reviewsPerDay: "0",
+      learningSteps: "1m 10m 1h",
+      relearningSteps: "20m",
+    });
+    expect(result).toEqual({
+      ok: true,
+      options: { newPerDay: 5, reviewsPerDay: 0, learningSteps: [1, 10, 60], relearningSteps: [20] },
+    });
+  });
+
+  it("reports every invalid field at once", () => {
+    const result = parseDeckOptions({
+      newPerDay: "-1",
+      reviewsPerDay: "10000",
+      learningSteps: "soon",
+      relearningSteps: "10m",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(Object.keys(result.errors).sort()).toEqual(["learningSteps", "newPerDay", "reviewsPerDay"]);
+    expect(result.errors.newPerDay).toMatch(/0 to 9999/);
+    expect(result.errors.learningSteps).toMatch(/1m 10m 1h 1d/);
+  });
+
+  it.each(["2.5", "1e3", "ten"])("rejects the daily limit %j", (text) => {
+    const result = parseDeckOptions({ ...blank, reviewsPerDay: text });
+    expect(result.ok).toBe(false);
+  });
+
+  it("round-trips a deck's stored options through the form text", () => {
+    const d = deck("d", { newPerDay: 7, reviewsPerDay: null, learningSteps: [1, 90, 1440], relearningSteps: null });
+    const result = parseDeckOptions({
+      newPerDay: limitText(d.newPerDay),
+      reviewsPerDay: limitText(d.reviewsPerDay),
+      learningSteps: stepsText(d.learningSteps),
+      relearningSteps: stepsText(d.relearningSteps),
+    });
+    expect(result).toEqual({
+      ok: true,
+      options: { newPerDay: 7, reviewsPerDay: null, learningSteps: [1, 90, 1440], relearningSteps: null },
+    });
   });
 });
 
