@@ -10,6 +10,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Added
 
+- Task list checkboxes in the note preview (preview and split modes) can be clicked to tick or untick the item; the change is written back to the note's Markdown and saved like any other edit. Works for bulleted, numbered, nested and quoted task items.
 - Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
 - Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
 

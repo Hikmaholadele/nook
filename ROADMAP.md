@@ -17,7 +17,7 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 
 ## Milestone 2: Polish (in progress)
 
-- [ ] Click-to-toggle task-list checkboxes in note preview
+- [x] Click-to-toggle task-list checkboxes in note preview
 - [ ] Drag and drop to reorder and move notebooks and notes
 - [ ] Image attachments in notes (stored as blobs, synced)
 - [x] Cloze deletion cards (`{{c1::hidden}}`)

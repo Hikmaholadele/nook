@@ -4,12 +4,18 @@ import Link from "next/link";
 import { memo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { rehypeTaskLines } from "@/lib/markdown/tasks";
 
 const WIKI_PREFIX = "#wiki:";
+const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [rehypeTaskLines];
 
-/** Turns [[Note title]] and [[Note title|label]] into internal links. */
-function linkWikiRefs(md: string): string {
-  return md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, label?: string) => {
+/**
+ * Turns [[Note title]] and [[Note title|label]] into internal links. Links never
+ * span lines, so source line numbers stay valid for task toggling.
+ */
+export function linkWikiRefs(md: string): string {
+  return md.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, target: string, label?: string) => {
     const text = (label ?? target).replace(/([[\]])/g, "\\$1");
     return `[${text}](${WIKI_PREFIX}${encodeURIComponent(target.trim())})`;
   });
@@ -18,23 +24,47 @@ function linkWikiRefs(md: string): string {
 /**
  * Renders Markdown (GitHub flavoured: tables, task lists, strikethrough).
  * Raw HTML in notes is shown as text, never executed.
+ *
+ * When `onToggleTask` is given, task list checkboxes become clickable and
+ * report the 1-based source line of the clicked item.
  */
 export const Markdown = memo(function Markdown({
   source,
   className = "prose-nook",
   resolveWiki,
+  onToggleTask,
 }: {
   source: string;
   className?: string;
   /** Maps a [[wiki link]] title to an app URL, or null if no note matches. */
   resolveWiki?: (title: string) => string | null;
+  /** Called with the item's source line and new state when a task checkbox is clicked. */
+  onToggleTask?: (line: number, checked: boolean) => void;
 }) {
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
         urlTransform={(url) => (url.startsWith(WIKI_PREFIX) ? url : defaultUrlTransform(url))}
         components={{
+          input(props) {
+            // GFM task checkboxes are the only inputs Markdown produces.
+            const line = Number((props as Record<string, unknown>)["data-line"]);
+            if (props.type !== "checkbox" || !onToggleTask || !Number.isInteger(line) || line < 1) {
+              return <input type={props.type} checked={props.checked} disabled={props.disabled} readOnly />;
+            }
+            return (
+              <input
+                type="checkbox"
+                data-line={line}
+                checked={Boolean(props.checked)}
+                onChange={(e) => onToggleTask(line, e.target.checked)}
+                aria-label={props.checked ? "Mark task as not done" : "Mark task as done"}
+                className="cursor-pointer"
+              />
+            );
+          },
           a({ href, children }) {
             if (href?.startsWith(WIKI_PREFIX)) {
               const title = decodeURIComponent(href.slice(WIKI_PREFIX.length));

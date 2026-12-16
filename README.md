@@ -13,7 +13,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 ## Features
 
 - **Accounts**: email and password registration, secure HTTP-only session cookies, sign out on all devices.
-- **Markdown notes**: write, split or preview modes; toolbar and shortcuts; GitHub-flavoured Markdown (tables, task lists); list continuation; autosave.
+- **Markdown notes**: write, split or preview modes; toolbar and shortcuts; GitHub-flavoured Markdown (tables, task lists you can tick straight from the preview); list continuation; autosave.
 - **Organisation**: nested notebooks (folders), coloured tags, pinning, archive, trash with undo.
 - **Linked notes**: `[[Note title]]` links between notes, with a "Linked from" backlinks list.
 - **Full-text search**: across notes, saved links and cards, with prefix matching, typo tolerance, highlighted snippets and notebook, tag and type filters. A command palette (Ctrl/⌘+K) searches from anywhere.
