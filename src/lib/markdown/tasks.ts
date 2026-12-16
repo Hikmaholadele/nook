@@ -29,6 +29,7 @@ export function setTaskChecked(source: string, line: number, checked: boolean): 
 interface HastNode {
   type: string;
   tagName?: string;
+  value?: string;
   properties?: Record<string, unknown>;
   children?: HastNode[];
   position?: { start: { line: number } };
@@ -45,16 +46,38 @@ function findCheckbox(li: HastNode): HastNode | undefined {
   return undefined;
 }
 
+/** Longest accessible name given to a task checkbox, in characters. */
+export const MAX_TASK_LABEL = 200;
+
+/** Plain text of a task item, leaving out nested lists (they are tasks of their own). */
+function taskText(node: HastNode): string {
+  if (node.type === "text") return node.value ?? "";
+  if (node.type !== "element" && node.type !== "root") return "";
+  if (node.tagName === "ul" || node.tagName === "ol") return "";
+  return (node.children ?? []).map(taskText).join("");
+}
+
+/** The accessible name for a task item's checkbox: its text, tidied and shortened. */
+export function taskLabel(li: HastNode): string {
+  const text = taskText(li).replace(/\s+/g, " ").trim();
+  if (!text) return "Task";
+  return text.length > MAX_TASK_LABEL ? `${text.slice(0, MAX_TASK_LABEL - 1).trimEnd()}…` : text;
+}
+
 /**
  * Rehype plugin: tags each task checkbox with the source line of its list
- * item (`data-line`), so a click can be mapped back to the Markdown.
+ * item (`data-line`), so a click can be mapped back to the Markdown, and names
+ * the checkbox after the item's text so screen readers announce which task it
+ * belongs to.
  */
 export function rehypeTaskLines() {
   return (tree: HastNode) => {
     const walk = (node: HastNode) => {
       if (node.type === "element" && node.tagName === "li" && node.position) {
         const box = findCheckbox(node);
-        if (box) box.properties = { ...box.properties, dataLine: node.position.start.line };
+        if (box) {
+          box.properties = { ...box.properties, dataLine: node.position.start.line, ariaLabel: taskLabel(node) };
+        }
       }
       node.children?.forEach(walk);
     };

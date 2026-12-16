@@ -51,8 +51,11 @@ export const Markdown = memo(function Markdown({
           input(props) {
             // GFM task checkboxes are the only inputs Markdown produces.
             const line = Number((props as Record<string, unknown>)["data-line"]);
+            const label = props["aria-label"];
             if (props.type !== "checkbox" || !onToggleTask || !Number.isInteger(line) || line < 1) {
-              return <input type={props.type} checked={props.checked} disabled={props.disabled} readOnly />;
+              return (
+                <input type={props.type} checked={props.checked} disabled={props.disabled} aria-label={label} readOnly />
+              );
             }
             return (
               <input
@@ -60,7 +63,7 @@ export const Markdown = memo(function Markdown({
                 data-line={line}
                 checked={Boolean(props.checked)}
                 onChange={(e) => onToggleTask(line, e.target.checked)}
-                aria-label={props.checked ? "Mark task as not done" : "Mark task as done"}
+                aria-label={label}
                 className="cursor-pointer"
               />
             );
