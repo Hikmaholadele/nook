@@ -46,10 +46,20 @@ export const noteTagSchema = z.object({
   tagId: id,
 });
 
+/** Daily limits are capped like the global ones in settings. */
+const dailyLimit = z.number().int().min(0).max(9_999).nullable().optional();
+/** Steps are minutes, from 1 minute up to 30 days. */
+const steps = (min: number) =>
+  z.array(z.number().finite().min(1).max(43_200)).min(min).max(10).nullable().optional();
+
 export const deckSchema = z.object({
   ...syncFields,
   name: z.string().max(200),
   description: z.string().max(5_000),
+  newPerDay: dailyLimit,
+  reviewsPerDay: dailyLimit,
+  learningSteps: steps(1),
+  relearningSteps: steps(0),
 });
 
 const cardState = z.enum(["new", "learning", "review", "relearning"]);

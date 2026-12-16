@@ -157,7 +157,7 @@ export function SettingsScreen() {
         </div>
       </Section>
 
-      <Section title="Study" description="Daily limits apply across all decks.">
+      <Section title="Study" description="Daily limits for studying all decks together, and the default for each deck. A deck can set its own limits in its settings.">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1.5 block font-medium">New cards per day</span>

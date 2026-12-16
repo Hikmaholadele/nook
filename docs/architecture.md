@@ -82,6 +82,8 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 
 `src/lib/srs/queue.ts` builds the daily queue (learning, then most-overdue reviews, then new cards), applies daily limits minus what was already studied today, and computes statistics (streak, retention, history, forecast) in the user's local time zone.
 
+`src/lib/srs/deck-options.ts` layers per-deck study options over these defaults. A deck can set its own new-card and review limits and its own learning and relearning steps (stored on the deck record, so they sync like any other change; `null` means "use the default"). Studying one deck applies that deck's limits. Studying all decks applies each deck's limits and caps the total with the global limits from Settings. Every card is scheduled with its own deck's steps, also in an all-decks session.
+
 ## Security notes
 
 - Passwords are hashed with bcrypt (cost 12); unknown emails take the same time as wrong passwords.

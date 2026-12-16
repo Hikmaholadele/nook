@@ -18,6 +18,7 @@ import {
 } from "./actions";
 import { NookDB } from "./local/db";
 import { live } from "./local/repo";
+import { schedulerConfigFor } from "./srs/deck-options";
 
 const fresh = () => new NookDB(`actions-${Math.random()}`);
 
@@ -98,6 +99,18 @@ describe("flashcards", () => {
     await undoAnswer(db, card, logId);
     expect((await db.cards.get(card.id))?.state).toBe("new");
     expect(await live(db, "reviewLogs")).toHaveLength(0);
+  });
+
+  it("schedules an answer with the deck's learning steps", async () => {
+    const db = fresh();
+    const deck = await createDeck(db, "Deck");
+    const note = await createNote(db, { content: "a :: b" });
+    await generateCardsFromNote(db, note, deck.id);
+    const [card] = await live(db, "cards");
+    const config = schedulerConfigFor({ ...deck, learningSteps: [5, 120] });
+    const now = 1_800_000_000_000;
+    const { card: answered } = await answerCard(db, card, 3, 1000, now, config);
+    expect(answered).toMatchObject({ state: "learning", step: 1, due: now + 120 * 60_000 });
   });
 });
 

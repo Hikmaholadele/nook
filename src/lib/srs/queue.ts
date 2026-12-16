@@ -42,6 +42,10 @@ export interface StudyQueue {
  * Builds today's study queue: due (re)learning cards first, then due reviews
  * (most overdue first), then new cards in creation order. Daily limits take
  * the reviews already done today into account.
+ *
+ * `limits` caps the queue as a whole. `perDeck` optionally caps individual
+ * decks as well (see `deckLimitMap`); a card is only taken while both its
+ * deck and the whole queue have budget left.
  */
 export function buildQueue(
   cards: Card[],
@@ -49,22 +53,49 @@ export function buildQueue(
   now: number,
   limits: StudyLimits = DEFAULT_LIMITS,
   deckIds?: Set<string>,
+  perDeck?: Map<string, StudyLimits>,
 ): StudyQueue {
   const todayStart = startOfDay(now);
   const endOfToday = todayStart + DAY;
   const inScope = cards.filter(
     (c) => isActive(c) && (!deckIds || deckIds.has(c.deckId)),
   );
-  const scopeIds = new Set(inScope.map((c) => c.id));
+  const deckOf = new Map(inScope.map((c) => [c.id, c.deckId]));
 
   let newDoneToday = 0;
   let reviewsDoneToday = 0;
+  const doneByDeck = new Map<string, { new: number; review: number }>();
   for (const log of logs) {
     if (log.deletedAt !== null || log.reviewedAt < todayStart) continue;
-    if (!scopeIds.has(log.cardId)) continue;
-    if (log.stateBefore === "new") newDoneToday++;
-    else if (log.stateBefore === "review") reviewsDoneToday++;
+    const deckId = deckOf.get(log.cardId);
+    if (deckId === undefined) continue;
+    const kind = log.stateBefore === "new" ? "new" : log.stateBefore === "review" ? "review" : null;
+    if (!kind) continue;
+    if (kind === "new") newDoneToday++;
+    else reviewsDoneToday++;
+    const done = doneByDeck.get(deckId) ?? { new: 0, review: 0 };
+    done[kind]++;
+    doneByDeck.set(deckId, done);
   }
+
+  /** Takes cards in order while the overall and per-deck budgets allow. */
+  const take = (list: Card[], kind: "new" | "review", overall: number): Card[] => {
+    const key = kind === "new" ? "newPerDay" : "reviewsPerDay";
+    const left = new Map<string, number>();
+    const out: Card[] = [];
+    for (const c of list) {
+      if (out.length >= overall) break;
+      const deckLimit = perDeck?.get(c.deckId);
+      if (deckLimit) {
+        const remaining =
+          left.get(c.deckId) ?? Math.max(0, deckLimit[key] - (doneByDeck.get(c.deckId)?.[kind] ?? 0));
+        if (remaining <= 0) continue;
+        left.set(c.deckId, remaining - 1);
+      }
+      out.push(c);
+    }
+    return out;
+  };
 
   // Learning cards due later today are still shown (the session waits for them).
   const learning = inScope
@@ -72,16 +103,18 @@ export function buildQueue(
     .sort((a, b) => a.due - b.due);
 
   const reviewBudget = Math.max(0, limits.reviewsPerDay - reviewsDoneToday);
-  const review = inScope
-    .filter((c) => c.state === "review" && c.due <= now)
-    .sort((a, b) => a.due - b.due)
-    .slice(0, reviewBudget);
+  const review = take(
+    inScope.filter((c) => c.state === "review" && c.due <= now).sort((a, b) => a.due - b.due),
+    "review",
+    reviewBudget,
+  );
 
   const newBudget = Math.max(0, limits.newPerDay - newDoneToday);
-  const fresh = inScope
-    .filter((c) => c.state === "new")
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .slice(0, newBudget);
+  const fresh = take(
+    inScope.filter((c) => c.state === "new").sort((a, b) => a.createdAt - b.createdAt),
+    "new",
+    newBudget,
+  );
 
   return {
     cards: [...learning, ...review, ...fresh],

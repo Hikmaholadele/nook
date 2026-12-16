@@ -11,7 +11,8 @@ import { useStudyData } from "@/components/study/use-study-data";
 import { Button, Card, Textarea } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { createNote } from "@/lib/actions";
-import { buildQueue, computeStats } from "@/lib/srs/queue";
+import { studyQueue } from "@/lib/srs/deck-options";
+import { computeStats } from "@/lib/srs/queue";
 import { displayTitle, excerpt, relativeTime } from "@/lib/text";
 
 function greeting(hour: number) {
@@ -26,7 +27,7 @@ export function Dashboard() {
   const router = useRouter();
   const now = useNow();
   const [capture, setCapture] = useState("");
-  const { cards, logs } = useStudyData();
+  const { decks, cards, logs } = useStudyData();
 
   const notes = useLiveQuery(
     () => db.notes.filter((n) => n.deletedAt === null && !n.archived).toArray(),
@@ -39,7 +40,10 @@ export function Dashboard() {
 
   const recent = useMemo(() => [...(notes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), [notes]);
   const pinned = useMemo(() => (notes ?? []).filter((n) => n.pinned).slice(0, 4), [notes]);
-  const queue = useMemo(() => buildQueue(cards, logs, now, settings.limits), [cards, logs, now, settings.limits]);
+  const queue = useMemo(
+    () => studyQueue(decks, cards, logs, now, settings.limits),
+    [decks, cards, logs, now, settings.limits],
+  );
   const stats = useMemo(() => computeStats(cards, logs, now, 14), [cards, logs, now]);
   const due = queue.counts.new + queue.counts.learning + queue.counts.review;
   const firstName = user.name.split(" ")[0];
