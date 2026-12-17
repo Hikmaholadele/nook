@@ -22,7 +22,7 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 - [ ] Image attachments in notes (stored as blobs, synced)
 - [x] Cloze deletion cards (`{{c1::hidden}}`)
 - [x] Per-deck study limits and custom learning steps
-- [ ] Import Markdown files and folders
+- [x] Import Markdown files and folders
 - [x] Keyboard shortcut reference sheet
 - [ ] Accessibility audit (screen reader pass, focus management in dialogs)
 

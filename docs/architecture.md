@@ -32,6 +32,8 @@ All synced records share bookkeeping fields: a client-generated UUID `id`, `crea
 
 Cloze cards are stored as ordinary front/back cards: `src/lib/cards/cloze.ts` expands `{{cN::answer}}` text into one card per cloze number when the cards are created, so review, search, sync and backup need no special cases. Editing one generated card does not change its siblings.
 
+Markdown import (`src/lib/import/markdown.ts`) runs entirely in the browser: picked files and zips are parsed into notes, folder paths are resolved to notebooks (creating missing ones), and the new notebooks, tags, notes and tag links are written with `save()` in that order, so they sync like any other edit. Zip entries are filtered from the zip directory before they are inflated, with per-note (1 MB) and per-import (5,000 notes, 100 MB) limits.
+
 On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, for example), and deleting a notebook moves its notes to Unfiled rather than deleting them.
 
 ## Sync protocol
