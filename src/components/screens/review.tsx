@@ -13,6 +13,7 @@ import { answerCard, undoAnswer } from "@/lib/actions";
 import type { Card, Rating } from "@/lib/model";
 import { schedulerConfigFor, studyQueue } from "@/lib/srs/deck-options";
 import { nextCard } from "@/lib/srs/queue";
+import { ignoreForPageShortcuts, reviewShortcut } from "@/lib/shortcuts";
 import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
 
 export function ReviewScreen() {
@@ -90,20 +91,13 @@ function ReviewSession() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.key === " " || e.key === "Enter") && !revealed) {
-        e.preventDefault();
-        setRevealed(true);
-      } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
-        e.preventDefault();
-        void rate(Number(e.key) as Rating);
-      } else if (revealed && (e.key === " " || e.key === "Enter")) {
-        e.preventDefault();
-        void rate(3);
-      } else if (e.key.toLowerCase() === "z") {
-        void undo();
-      }
+      if (ignoreForPageShortcuts(e.target)) return;
+      const action = reviewShortcut(e, revealed);
+      if (!action) return;
+      e.preventDefault();
+      if (action.type === "reveal") setRevealed(true);
+      else if (action.type === "rate") void rate(action.rating);
+      else void undo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

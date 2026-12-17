@@ -36,11 +36,13 @@ import {
 } from "@/lib/actions";
 import { extractCards } from "@/lib/cards/extract";
 import { setTaskChecked } from "@/lib/markdown/tasks";
+import { editorShortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
 import { update } from "@/lib/local/repo";
 import type { Note } from "@/lib/model";
 import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
 import { useDb } from "../app-provider";
 import { Markdown } from "../markdown";
+import { useMacKeys } from "../shortcut-sheet";
 import { useToast } from "../toast";
 import { Button, IconButton, Modal, TagDot, cn } from "../ui";
 import type { NotesData } from "./use-notes-data";
@@ -48,8 +50,8 @@ import type { NotesData } from "./use-notes-data";
 type Mode = "write" | "preview" | "split";
 
 const TOOLBAR = [
-  { id: "bold", label: "Bold (Ctrl+B)", icon: Bold },
-  { id: "italic", label: "Italic (Ctrl+I)", icon: Italic },
+  { id: "bold", label: "Bold", icon: Bold, shortcut: "editor.bold" },
+  { id: "italic", label: "Italic", icon: Italic, shortcut: "editor.italic" },
   { id: "heading", label: "Heading", icon: Heading2 },
   { id: "bullets", label: "Bulleted list", icon: List },
   { id: "numbers", label: "Numbered list", icon: ListOrdered },
@@ -74,6 +76,7 @@ export function NoteEditor({
 }) {
   const db = useDb();
   const notify = useToast();
+  const mac = useMacKeys();
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
   const [mode, setMode] = useState<Mode>(() =>
@@ -167,17 +170,17 @@ export function NoteEditor({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "b") {
+    const action = editorShortcut(e);
+    if (action === "bold") {
       e.preventDefault();
       wrap("**");
-    } else if (mod && e.key.toLowerCase() === "i") {
+    } else if (action === "italic") {
       e.preventDefault();
       wrap("_");
-    } else if (e.key === "Tab") {
+    } else if (action === "indent") {
       e.preventDefault();
       wrap("  ", "", "");
-    } else if (e.key === "Enter" && !e.shiftKey) {
+    } else if (action === "continueList") {
       // Continue lists on Enter.
       const el = e.currentTarget;
       const s = el.selectionStart;
@@ -356,11 +359,19 @@ export function NoteEditor({
 
           {mode !== "preview" && (
             <div className="sticky top-0 z-10 -mx-2 mt-4 flex flex-wrap gap-0.5 bg-bg/95 px-1 py-1 backdrop-blur">
-              {TOOLBAR.map(({ id, label, icon: Icon }) => (
-                <IconButton key={id} label={label} onClick={() => runTool(id)}>
+              {TOOLBAR.map((tool) => {
+                const { id, label, icon: Icon } = tool;
+                const shortcut: ShortcutId | undefined = "shortcut" in tool ? tool.shortcut : undefined;
+                return (
+                <IconButton
+                  key={id}
+                  label={shortcut ? `${label} (${shortcutLabel(shortcut, mac)})` : label}
+                  onClick={() => runTool(id)}
+                >
                   <Icon size={15} />
                 </IconButton>
-              ))}
+                );
+              })}
             </div>
           )}
 
