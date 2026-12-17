@@ -10,6 +10,8 @@ import { useStudyData } from "@/components/study/use-study-data";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, IconButton, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
+import { useMacKeys } from "@/components/shortcut-sheet";
+import { matchesShortcut, shortcutLabel } from "@/lib/shortcuts";
 import { createCards, deleteDeck, resetCard } from "@/lib/actions";
 import { expandCloze } from "@/lib/cards/cloze";
 import type { ExtractedCard } from "@/lib/cards/extract";
@@ -382,8 +384,9 @@ function CardForm({
     }
   }
 
+  const mac = useMacKeys();
   const submitOnCtrlEnter = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (matchesShortcut("forms.submit", e)) {
       e.preventDefault();
       void submit(card === "new");
     }
@@ -498,7 +501,7 @@ function CardForm({
             </Button>
           </div>
         ) : (
-          <span className="self-center text-xs text-muted">Ctrl+Enter adds and starts another</span>
+          <span className="self-center text-xs text-muted">{shortcutLabel("forms.submit", mac)} adds and starts another</span>
         )}
         <div className="flex gap-2">
           {card === "new" && (

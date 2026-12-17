@@ -84,6 +84,10 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 
 `src/lib/srs/deck-options.ts` layers per-deck study options over these defaults. A deck can set its own new-card and review limits and its own learning and relearning steps (stored on the deck record, so they sync like any other change; `null` means "use the default"). Studying one deck applies that deck's limits. Studying all decks applies each deck's limits and caps the total with the global limits from Settings. Every card is scheduled with its own deck's steps, also in an all-decks session.
 
+## Keyboard shortcuts
+
+`src/lib/shortcuts.ts` defines every shortcut once: its scope (anywhere, note editor, review session, forms), description and key combinations. The key handlers in the app shell, note editor, review screen and Ctrl/⌘+Enter forms resolve keyboard events through small pure functions in that module (`globalShortcut`, `editorShortcut`, `reviewShortcut`, `matchesShortcut`), and the reference sheet (`src/components/shortcut-sheet.tsx`, opened with `?` or from the command palette) renders the same definitions. Tests check that every listed combination triggers its action, so the sheet cannot drift from the handlers. Page-level shortcuts ignore keys typed into text fields and keys pressed inside an open dialog.
+
 ## Security notes
 
 - Passwords are hashed with bcrypt (cost 12); unknown emails take the same time as wrong passwords.

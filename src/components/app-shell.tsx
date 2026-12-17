@@ -18,8 +18,10 @@ import {
 import { createNote } from "@/lib/actions";
 import { relativeTime } from "@/lib/text";
 import { useApp } from "./app-provider";
+import { globalShortcut, ignoreForPageShortcuts, shortcutLabel } from "@/lib/shortcuts";
 import { CommandPalette } from "./command-palette";
 import { LogoMark } from "./logo";
+import { ShortcutSheet, useMacKeys } from "./shortcut-sheet";
 import { cn } from "./ui";
 
 const NAV = [
@@ -81,6 +83,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { db, user } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const mac = useMacKeys();
 
   async function newNote() {
     const note = await createNote(db);
@@ -89,9 +93,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const shortcut = globalShortcut(e, ignoreForPageShortcuts(e.target));
+      if (shortcut === "global.palette") {
         e.preventDefault();
+        setShortcutsOpen(false);
         setPaletteOpen((o) => !o);
+      } else if (shortcut === "global.help") {
+        e.preventDefault();
+        setShortcutsOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -113,7 +122,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Search size={15} />
             <span className="flex-1 text-left">Search</span>
-            <kbd className="rounded border border-border px-1.5 text-[10px] font-medium">⌘K</kbd>
+            <kbd className="rounded border border-border px-1.5 text-[10px] font-medium">{shortcutLabel("global.palette", mac)}</kbd>
           </button>
           <button
             type="button"
@@ -190,7 +199,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNewNote={newNote} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNewNote={newNote}
+        onShowShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Brain, FileText, Plus, Search } from "lucide-react";
+import { Bookmark, Brain, FileText, Keyboard, Plus, Search } from "lucide-react";
 import { hitHref } from "@/lib/links";
 import { useSearch } from "./search-provider";
 import { cn } from "./ui";
@@ -21,10 +21,12 @@ export function CommandPalette({
   open,
   onClose,
   onNewNote,
+  onShowShortcuts,
 }: {
   open: boolean;
   onClose: () => void;
   onNewNote: () => void;
+  onShowShortcuts: () => void;
 }) {
   const router = useRouter();
   const { index, version } = useSearch();
@@ -54,6 +56,16 @@ export function CommandPalette({
       { key: "new", label: "New note", icon: Plus, run: () => { onClose(); onNewNote(); } },
       { key: "study", label: "Study due cards", icon: Brain, run: go("/app/study/review") },
       { key: "bookmark", label: "Save a link", icon: Bookmark, run: go("/app/bookmarks?new=1") },
+      {
+        key: "shortcuts",
+        label: "Keyboard shortcuts",
+        hint: "Press ? anywhere outside a text field",
+        icon: Keyboard,
+        run: () => {
+          onClose();
+          onShowShortcuts();
+        },
+      },
     ];
     const q = query.trim();
     if (!q) return actions;
@@ -70,7 +82,7 @@ export function CommandPalette({
       { key: "all", label: `Search everything for “${q}”`, icon: Search, run: go(`/app/search?q=${encodeURIComponent(q)}`) },
       ...actions.filter((a) => a.label.toLowerCase().includes(q.toLowerCase())),
     ];
-  }, [query, index, version, router, onClose, onNewNote]);
+  }, [query, index, version, router, onClose, onNewNote, onShowShortcuts]);
 
   const clamped = Math.min(active, Math.max(0, items.length - 1));
 

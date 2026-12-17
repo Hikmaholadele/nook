@@ -7,10 +7,12 @@ import { useDb } from "@/components/app-provider";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { NotesSidebar, type NotesFilter } from "@/components/notes/notes-sidebar";
 import { useNotesData } from "@/components/notes/use-notes-data";
+import { useMacKeys } from "@/components/shortcut-sheet";
 import { useToast } from "@/components/toast";
 import { Button, EmptyState, IconButton, Modal, Spinner, TagDot, cn } from "@/components/ui";
 import { createNote, descendantIds, emptyTrash, isPurged, setNoteTags } from "@/lib/actions";
 import type { Note } from "@/lib/model";
+import { shortcutLabel } from "@/lib/shortcuts";
 import { displayTitle, excerpt, relativeTime } from "@/lib/text";
 
 export function NotesScreen() {
@@ -35,6 +37,7 @@ function NotesWorkspace() {
   const router = useRouter();
   const params = useSearchParams();
   const notify = useToast();
+  const mac = useMacKeys();
   const data = useNotesData();
   const filter = readFilter(params);
   const selectedId = params.get("id");
@@ -232,7 +235,7 @@ function NotesWorkspace() {
           />
         ) : (
           <EmptyState icon={<FileText size={22} />} title="Select a note" action={<Button onClick={() => void newNote()}><Plus size={16} /> New note</Button>}>
-            Or press Ctrl+K to search everything.
+            Or press {shortcutLabel("global.palette", mac)} to search everything.
           </EmptyState>
         )}
       </section>

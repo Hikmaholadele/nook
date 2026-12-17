@@ -23,6 +23,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 - **Bookmarks**: save links with notes and tags, and keep a reading list.
 - **Offline PWA**: installable; every screen reads from the on-device database, and changes sync in the background.
 - **Export and backup**: full JSON backup and restore (merge, never overwriting newer edits), and Markdown export of all notes as a zip of notebook folders.
+- **Keyboard shortcuts**: press `?` anywhere (or pick "Keyboard shortcuts" in the command palette) for a reference sheet of every shortcut, with ⌘ or Ctrl shown to match your platform.
 - **Responsive**: desktop three-pane notes workspace, mobile bottom navigation, light and dark themes.
 
 ## Quick start

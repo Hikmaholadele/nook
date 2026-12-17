@@ -10,7 +10,9 @@ import { BarChart } from "@/components/bar-chart";
 import { useStudyData } from "@/components/study/use-study-data";
 import { Button, Card, Textarea } from "@/components/ui";
 import { useNow } from "@/components/use-now";
+import { useMacKeys } from "@/components/shortcut-sheet";
 import { createNote } from "@/lib/actions";
+import { matchesShortcut, shortcutLabel } from "@/lib/shortcuts";
 import { studyQueue } from "@/lib/srs/deck-options";
 import { computeStats } from "@/lib/srs/queue";
 import { displayTitle, excerpt, relativeTime } from "@/lib/text";
@@ -27,6 +29,7 @@ export function Dashboard() {
   const router = useRouter();
   const now = useNow();
   const [capture, setCapture] = useState("");
+  const mac = useMacKeys();
   const { decks, cards, logs } = useStudyData();
 
   const notes = useLiveQuery(
@@ -81,7 +84,7 @@ export function Dashboard() {
             value={capture}
             onChange={(e) => setCapture(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              if (matchesShortcut("forms.submit", e)) {
                 e.preventDefault();
                 void saveCapture();
               }
@@ -91,7 +94,7 @@ export function Dashboard() {
             className="mt-2 resize-none border-0 bg-surface-2 focus:ring-0"
           />
           <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-muted">Ctrl+Enter to save</span>
+            <span className="text-xs text-muted">{shortcutLabel("forms.submit", mac)} to save</span>
             <Button size="sm" variant="primary" disabled={!capture.trim()} onClick={() => void saveCapture()}>
               Save note
             </Button>

@@ -10,6 +10,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Added
 
+- Keyboard shortcut reference sheet: press `?` anywhere outside a text field, or choose "Keyboard shortcuts" in the command palette, to see every shortcut grouped by where it works. Shortcut hints across the app (sidebar search, editor toolbar, quick capture, card editor, empty notes view) show ⌘ on Apple devices and Ctrl elsewhere.
 - Per-deck study options: in a deck's settings, set its own new cards per day, reviews per day, learning steps and relearning steps (written like `1m 10m 1h 1d`). Blank fields use the defaults. Studying all decks honours each deck's limits and caps the total with the limits in Settings. Database migration `0002_deck_study_options` adds four nullable columns to `decks`.
 - Task list checkboxes in the note preview (preview and split modes) can be clicked to tick or untick the item; the change is written back to the note's Markdown and saved like any other edit. Works for bulleted, numbered, nested and quoted task items.
 - Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
@@ -17,6 +18,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Dialogs are now named by their title, so screen readers announce which dialog opened.
 - Deck study options form: each invalid field now shows its own message under it, is marked invalid for assistive technology (with the message and the "leave blank" hint linked as its description), and receives focus after a failed save. Previously one combined message appeared at the bottom of the form.
 - Task list checkboxes in the note preview are named after their task text, so screen readers announce which item a checkbox ticks instead of a generic "Mark task as done" for every item.
 
