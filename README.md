@@ -22,7 +22,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 - **Progress**: due counts, streaks, retention, a 30-day review history and a 7-day forecast.
 - **Bookmarks**: save links with notes and tags, and keep a reading list.
 - **Offline PWA**: installable; every screen reads from the on-device database, and changes sync in the background.
-- **Export and backup**: full JSON backup and restore (merge, never overwriting newer edits), and Markdown export of all notes as a zip of notebook folders.
+- **Import, export and backup**: import Markdown files, a folder (an Obsidian vault, for example) or a zip, with folders becoming notebooks and front matter titles, tags and dates kept; full JSON backup and restore (merge, never overwriting newer edits); and Markdown export of all notes as a zip of notebook folders.
 - **Keyboard shortcuts**: press `?` anywhere (or pick "Keyboard shortcuts" in the command palette) for a reference sheet of every shortcut, with ⌘ or Ctrl shown to match your platform.
 - **Responsive**: desktop three-pane notes workspace, mobile bottom navigation, light and dark themes.
 
@@ -79,6 +79,7 @@ src/
     search/            Full-text index
     cards/             Flashcard extraction from notes
     backup/            Backup, restore and Markdown export
+    import/            Markdown import (files, folders, zips)
     actions.ts         Domain operations used by the UI
   server/
     db/                Drizzle schema and connection

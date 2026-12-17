@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Download, FileArchive, LogOut, Monitor, Moon, RefreshCw, Sun, Upload } from "lucide-react";
+import { Download, FileArchive, FileText, FolderOpen, LogOut, Monitor, Moon, RefreshCw, Sun, Upload } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { useToast } from "@/components/toast";
 import { Button, Card, Input, Modal, Spinner, cn } from "@/components/ui";
@@ -12,6 +12,7 @@ import {
   parseBackup,
   restoreBackup,
 } from "@/lib/backup/backup";
+import { describeImport, importNotes, parseImportSources, readFiles } from "@/lib/import/markdown";
 import { live } from "@/lib/local/repo";
 import { relativeTime } from "@/lib/text";
 
@@ -39,6 +40,8 @@ export function SettingsScreen() {
   const { db, user, sync, settings, updateSettings, signOut } = useApp();
   const notify = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
+  const markdownFiles = useRef<HTMLInputElement>(null);
+  const markdownFolder = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState<null | { everywhere: boolean }>(null);
 
@@ -78,6 +81,22 @@ export function SettingsScreen() {
       notify(`Restored: ${summary.added} added, ${summary.updated} updated, ${summary.skipped} already up to date.`, { tone: "success" });
     } catch (err) {
       notify(err instanceof BackupError ? err.message : "That file could not be restored.", { tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function importMarkdown(e: ChangeEvent<HTMLInputElement>, source: "md-files" | "md-folder") {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = "";
+    if (files.length === 0) return;
+    setBusy(source);
+    try {
+      const { notes, skipped } = parseImportSources(await readFiles(files));
+      const summary = await importNotes(db, notes, { skipped });
+      notify(describeImport(summary), { tone: summary.notes > 0 ? "success" : "info" });
+    } catch {
+      notify("Those files could not be imported.", { tone: "error" });
     } finally {
       setBusy(null);
     }
@@ -186,9 +205,44 @@ export function SettingsScreen() {
         </div>
       </Section>
 
-      <Section title="Export and backup" description="Your data is yours. Download it any time; nothing is locked in.">
+      <Section title="Import, export and backup" description="Your data is yours. Bring it in or download it any time; nothing is locked in.">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm">
+              <p className="font-medium">Import Markdown</p>
+              <p className="text-muted">
+                .md files, a folder (such as an Obsidian vault) or a zip. Folders become notebooks; front matter titles, tags and
+                dates are kept.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button aria-label="Import Markdown files" onClick={() => markdownFiles.current?.click()} disabled={busy !== null}>
+                {busy === "md-files" ? <Spinner /> : <FileText size={15} />} Files
+              </Button>
+              <Button aria-label="Import Markdown folder" onClick={() => markdownFolder.current?.click()} disabled={busy !== null}>
+                {busy === "md-folder" ? <Spinner /> : <FolderOpen size={15} />} Folder
+              </Button>
+            </div>
+            <input
+              ref={markdownFiles}
+              type="file"
+              multiple
+              accept=".md,.markdown,.mdown,.txt,.zip,text/markdown,text/plain,application/zip"
+              className="hidden"
+              aria-label="Markdown files to import"
+              onChange={(e) => void importMarkdown(e, "md-files")}
+            />
+            <input
+              ref={markdownFolder}
+              type="file"
+              // Non-standard but supported by every current browser for picking a folder.
+              {...{ webkitdirectory: "" }}
+              className="hidden"
+              aria-label="Folder of Markdown notes to import"
+              onChange={(e) => void importMarkdown(e, "md-folder")}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div className="text-sm">
               <p className="font-medium">Full backup (JSON)</p>
               <p className="text-muted">Notes, notebooks, tags, decks, cards, review history and saved links.</p>
