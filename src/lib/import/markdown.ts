@@ -100,13 +100,24 @@ function splitInlineList(body: string): string[] {
 }
 
 /**
+ * A line that can appear in YAML front matter: a `key:` line, a list item,
+ * a comment, or an indented continuation. Used to tell front matter apart
+ * from a note that merely starts with a `---` horizontal rule.
+ */
+function isYamlLine(line: string): boolean {
+  return line.trim() === "" || /^\s/.test(line) || /^#/.test(line) || /^-(\s|$)/.test(line) || /^[^\s:#-][^:]*:(\s|$)/.test(line);
+}
+
+/**
  * Reads simple YAML front matter: `key: value`, inline lists (`[a, b]`) and
  * block lists (`- a`). Anything more elaborate is ignored rather than
- * rejected, and text without a closing `---` is treated as plain Markdown.
+ * rejected. Text without a closing `---`, or whose opening block contains
+ * lines that are not YAML (a `---` rule above ordinary prose), is treated as
+ * plain Markdown so nothing is dropped.
  */
 export function parseFrontMatter(text: string): { data: Record<string, FrontMatterValue>; body: string } {
   const match = /^---[ \t]*\n([\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text);
-  if (!match) return { data: {}, body: text };
+  if (!match || !(match[1] ?? "").split("\n").every(isYamlLine)) return { data: {}, body: text };
   const data: Record<string, FrontMatterValue> = {};
   let listKey: string | null = null;
   for (const line of (match[1] ?? "").split("\n")) {
@@ -349,7 +360,8 @@ export async function readFiles(files: Iterable<File>): Promise<ImportSource[]> 
     if (isHiddenPath(path)) continue;
     const zip = isZip(path);
     // Skip what will be rejected anyway without reading it into memory.
-    if (!zip && (!hasNoteExtension(path) || file.size > MAX_NOTE_BYTES)) {
+    const tooLarge = file.size > (zip ? MAX_IMPORT_BYTES : MAX_NOTE_BYTES);
+    if (tooLarge || (!zip && !hasNoteExtension(path))) {
       sources.push({ path, data: null });
       continue;
     }

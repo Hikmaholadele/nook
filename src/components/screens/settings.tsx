@@ -216,10 +216,10 @@ export function SettingsScreen() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => markdownFiles.current?.click()} disabled={busy !== null}>
+              <Button aria-label="Import Markdown files" onClick={() => markdownFiles.current?.click()} disabled={busy !== null}>
                 {busy === "md-files" ? <Spinner /> : <FileText size={15} />} Files
               </Button>
-              <Button onClick={() => markdownFolder.current?.click()} disabled={busy !== null}>
+              <Button aria-label="Import Markdown folder" onClick={() => markdownFolder.current?.click()} disabled={busy !== null}>
                 {busy === "md-folder" ? <Spinner /> : <FolderOpen size={15} />} Folder
               </Button>
             </div>

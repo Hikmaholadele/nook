@@ -5,6 +5,7 @@ import { notesToMarkdownZip } from "../backup/backup";
 import { NookDB } from "../local/db";
 import { live } from "../local/repo";
 import {
+  MAX_IMPORT_BYTES,
   MAX_IMPORT_FILES,
   MAX_NOTE_BYTES,
   describeImport,
@@ -47,6 +48,20 @@ describe("parseFrontMatter", () => {
   it("leaves text without closed front matter untouched", () => {
     expect(parseFrontMatter("---\ntitle: x\nno end")).toEqual({ data: {}, body: "---\ntitle: x\nno end" });
     expect(parseFrontMatter("Hello\n---\n")).toEqual({ data: {}, body: "Hello\n---\n" });
+  });
+
+  it("keeps notes that open with a horizontal rule above ordinary text", () => {
+    const text = "---\nA quick intro paragraph.\n---\n\nThe rest of the note.";
+    expect(parseFrontMatter(text)).toEqual({ data: {}, body: text });
+    expect(parseMarkdownFile("Intro.md", text, NOW)?.content).toBe(text);
+  });
+
+  it("accepts comments, indented continuations and keys with spaces", () => {
+    const { data, body } = parseFrontMatter(
+      ["---", "# exported", "title: T", "summary: |", "  line one", "  line two", "Due date: 2025-01-02", "---", "Body"].join("\n"),
+    );
+    expect(data.title).toBe("T");
+    expect(body).toBe("Body");
   });
 
   it("accepts empty front matter and the ... terminator", () => {
@@ -204,12 +219,20 @@ describe("readFiles", () => {
       new File(["x"], "pic.png"),
       new File(["x"], ".DS_Store"),
       new File([new Uint8Array([80, 75])], "notes.zip"),
+      new File(["x".repeat(MAX_NOTE_BYTES + 1)], "huge.md"),
     ]);
     expect(sources.map((s) => [s.path, s.data === null ? null : typeof s.data])).toEqual([
       ["Vault/a.md", "string"],
       ["pic.png", null],
       ["notes.zip", "object"],
+      ["huge.md", null],
     ]);
+  });
+
+  it("does not read zips over the import size limit", async () => {
+    const zip = new File(["PK"], "vault.zip");
+    Object.defineProperty(zip, "size", { value: MAX_IMPORT_BYTES + 1 });
+    expect(await readFiles([zip])).toEqual([{ path: "vault.zip", data: null }]);
   });
 });
 
