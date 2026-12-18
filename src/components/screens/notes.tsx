@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Filter, Pin, Plus, Trash2 } from "lucide-react";
 import { useDb } from "@/components/app-provider";
+import { startDrag } from "@/components/notes/drag";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { NotesSidebar, type NotesFilter } from "@/components/notes/notes-sidebar";
 import { useNotesData } from "@/components/notes/use-notes-data";
@@ -187,6 +188,8 @@ function NotesWorkspace() {
                   <li key={n.id}>
                     <button
                       type="button"
+                      draggable={filter.view !== "trash"}
+                      onDragStart={(e) => startDrag(e, "note", n.id)}
                       onClick={() => navigate({ id: n.id })}
                       className={cn(
                         "block w-full px-4 py-3 text-left transition-colors",

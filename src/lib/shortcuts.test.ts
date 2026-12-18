@@ -7,6 +7,7 @@ import {
   globalShortcut,
   isMacPlatform,
   matchesShortcut,
+  notebookShortcut,
   reviewShortcut,
   shortcutGroups,
   shortcutLabel,
@@ -22,8 +23,9 @@ function press(key: string, mods: Partial<Omit<KeyLike, "key">> = {}): KeyLike {
 /** Keyboard events that press a combo: with Ctrl and with ⌘ for mod combos. */
 function eventsFor(combo: KeyCombo): KeyLike[] {
   const shiftKey = combo.shift === true;
-  if (!combo.mod) return [press(combo.key, { shiftKey })];
-  return [press(combo.key, { ctrlKey: true, shiftKey }), press(combo.key, { metaKey: true, shiftKey })];
+  const altKey = combo.alt === true;
+  if (!combo.mod) return [press(combo.key, { shiftKey, altKey })];
+  return [press(combo.key, { ctrlKey: true, shiftKey, altKey }), press(combo.key, { metaKey: true, shiftKey, altKey })];
 }
 
 const ids = Object.keys(SHORTCUTS) as ShortcutId[];
@@ -36,12 +38,14 @@ describe("shortcut matching", () => {
     expect(comboMatches({ key: "z" }, press("z", { ctrlKey: true }))).toBe(false);
   });
 
-  it("never matches when Alt is held", () => {
+  it("requires Alt exactly when the combo asks for it", () => {
     for (const id of ids) {
-      for (const combo of SHORTCUTS[id].combos) {
-        for (const e of eventsFor(combo)) expect(matchesShortcut(id, { ...e, altKey: true })).toBe(false);
+      for (const combo of SHORTCUTS[id].combos as readonly KeyCombo[]) {
+        for (const e of eventsFor(combo)) expect(matchesShortcut(id, { ...e, altKey: !combo.alt })).toBe(false);
       }
     }
+    // Option-typed characters on macOS (e.g. ⌥2 = ™) never trigger plain shortcuts.
+    expect(matchesShortcut("review.hard", press("2", { altKey: true }))).toBe(false);
   });
 
   it("honours shift: false", () => {
@@ -85,6 +89,19 @@ describe("handlers resolve every listed shortcut", () => {
     expect(editorShortcut(press("Enter", { shiftKey: true }))).toBeNull();
   });
 
+  it("notebook list shortcuts", () => {
+    expect(notebookShortcut(press("ArrowUp", { altKey: true }))).toBe("up");
+    expect(notebookShortcut(press("ArrowDown", { altKey: true }))).toBe("down");
+    expect(notebookShortcut(press("ArrowRight", { altKey: true }))).toBe("in");
+    expect(notebookShortcut(press("ArrowLeft", { altKey: true }))).toBe("out");
+    // Plain arrows keep moving focus and scrolling.
+    expect(notebookShortcut(press("ArrowUp"))).toBeNull();
+    expect(notebookShortcut(press("ArrowUp", { altKey: true, ctrlKey: true }))).toBeNull();
+    for (const id of ["notebooks.up", "notebooks.down", "notebooks.in", "notebooks.out"] as const) {
+      for (const combo of SHORTCUTS[id].combos) for (const e of eventsFor(combo)) expect(notebookShortcut(e)).not.toBeNull();
+    }
+  });
+
   it("review shortcuts before the answer shows", () => {
     for (const combo of SHORTCUTS["review.reveal"].combos) {
       expect(reviewShortcut(press(combo.key), false)).toEqual({ type: "reveal" });
@@ -116,7 +133,7 @@ describe("handlers resolve every listed shortcut", () => {
 describe("shortcut reference", () => {
   it("groups every shortcut exactly once, in display order", () => {
     const groups = shortcutGroups();
-    expect(groups.map((g) => g.scope)).toEqual(["global", "editor", "review", "forms"]);
+    expect(groups.map((g) => g.scope)).toEqual(["global", "editor", "notebooks", "review", "forms"]);
     const listed = groups.flatMap((g) => g.items.map((i) => i.id));
     expect(listed.sort()).toEqual([...ids].sort());
     for (const g of groups) expect(g.items.length).toBeGreaterThan(0);
@@ -143,6 +160,8 @@ describe("shortcut reference", () => {
     expect(shortcutLabel("global.palette", false)).toBe("Ctrl+K");
     expect(shortcutLabel("global.palette", true)).toBe("⌘K");
     expect(shortcutLabel("forms.submit", false)).toBe("Ctrl+Enter");
+    expect(comboKeys({ key: "ArrowUp", alt: true }, false)).toEqual(["Alt", "↑"]);
+    expect(comboKeys({ key: "ArrowUp", alt: true }, true)).toEqual(["⌥", "↑"]);
   });
 
   it("detects Apple platforms", () => {

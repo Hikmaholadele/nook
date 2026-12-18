@@ -4,6 +4,7 @@
  * them, so the sheet cannot drift from what the keys actually do.
  */
 import type { Rating } from "./model";
+import type { KeyMove } from "./notebook-move";
 
 /** One way to press a shortcut. */
 export interface KeyCombo {
@@ -13,9 +14,11 @@ export interface KeyCombo {
   mod?: boolean;
   /** `true` requires Shift, `false` forbids it, unset ignores it. */
   shift?: boolean;
+  /** Requires Alt (⌥ on macOS). Combos without it never match while Alt is held. */
+  alt?: boolean;
 }
 
-export type ShortcutScope = "global" | "editor" | "review" | "forms";
+export type ShortcutScope = "global" | "editor" | "notebooks" | "review" | "forms";
 
 export interface Shortcut {
   scope: ShortcutScope;
@@ -26,6 +29,7 @@ export interface Shortcut {
 export const SCOPE_LABELS: Record<ShortcutScope, string> = {
   global: "Anywhere",
   editor: "Note editor",
+  notebooks: "Notebook list",
   review: "Review session",
   forms: "Quick capture and card editor",
 };
@@ -60,6 +64,26 @@ export const SHORTCUTS = {
     scope: "editor",
     description: "Continue a list (on an empty item, end it)",
     combos: [{ key: "Enter", shift: false }],
+  },
+  "notebooks.up": {
+    scope: "notebooks",
+    description: "Move the focused notebook up",
+    combos: [{ key: "ArrowUp", alt: true }],
+  },
+  "notebooks.down": {
+    scope: "notebooks",
+    description: "Move the focused notebook down",
+    combos: [{ key: "ArrowDown", alt: true }],
+  },
+  "notebooks.in": {
+    scope: "notebooks",
+    description: "Move it inside the notebook above",
+    combos: [{ key: "ArrowRight", alt: true }],
+  },
+  "notebooks.out": {
+    scope: "notebooks",
+    description: "Move it out of its parent notebook",
+    combos: [{ key: "ArrowLeft", alt: true }],
   },
   "review.reveal": {
     scope: "review",
@@ -110,7 +134,7 @@ export interface KeyLike {
 }
 
 export function comboMatches(combo: KeyCombo, e: KeyLike): boolean {
-  if (e.altKey) return false;
+  if (e.altKey !== Boolean(combo.alt)) return false;
   if ((e.metaKey || e.ctrlKey) !== Boolean(combo.mod)) return false;
   if (combo.shift !== undefined && e.shiftKey !== combo.shift) return false;
   return combo.key.length === 1 ? e.key.toLowerCase() === combo.key.toLowerCase() : e.key === combo.key;
@@ -136,6 +160,21 @@ export function editorShortcut(e: KeyLike): EditorAction | null {
   if (matchesShortcut("editor.italic", e)) return "italic";
   if (matchesShortcut("editor.indent", e)) return "indent";
   if (matchesShortcut("editor.continueList", e)) return "continueList";
+  return null;
+}
+
+const NOTEBOOK_SHORTCUTS: readonly [ShortcutId, KeyMove][] = [
+  ["notebooks.up", "up"],
+  ["notebooks.down", "down"],
+  ["notebooks.in", "in"],
+  ["notebooks.out", "out"],
+];
+
+/** Shortcuts on a focused notebook in the sidebar. */
+export function notebookShortcut(e: KeyLike): KeyMove | null {
+  for (const [id, move] of NOTEBOOK_SHORTCUTS) {
+    if (matchesShortcut(id, e)) return move;
+  }
   return null;
 }
 
@@ -178,12 +217,17 @@ const KEY_NAMES: Record<string, string> = {
   " ": "Space",
   Enter: "Enter",
   Tab: "Tab",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
 };
 
 /** The keycaps for one combo, e.g. `["Ctrl", "K"]` or `["⌘", "K"]`. */
 export function comboKeys(combo: KeyCombo, mac: boolean): string[] {
   const keys: string[] = [];
   if (combo.mod) keys.push(mac ? "⌘" : "Ctrl");
+  if (combo.alt) keys.push(mac ? "⌥" : "Alt");
   if (combo.shift) keys.push("Shift");
   keys.push(KEY_NAMES[combo.key] ?? (combo.key.length === 1 ? combo.key.toUpperCase() : combo.key));
   return keys;
@@ -202,7 +246,7 @@ export interface ShortcutGroup {
 
 /** Every shortcut grouped by where it works, in display order. */
 export function shortcutGroups(): ShortcutGroup[] {
-  const order: ShortcutScope[] = ["global", "editor", "review", "forms"];
+  const order: ShortcutScope[] = ["global", "editor", "notebooks", "review", "forms"];
   const entries = Object.entries(SHORTCUTS) as [ShortcutId, Shortcut][];
   return order.map((scope) => ({
     scope,

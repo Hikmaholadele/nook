@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   Archive,
   ChevronRight,
@@ -12,13 +12,51 @@ import {
   Pin,
   Trash2,
 } from "lucide-react";
-import { createNotebook, deleteNotebook, deleteTag, wouldCycle } from "@/lib/actions";
+import {
+  createNotebook,
+  deleteNotebook,
+  deleteTag,
+  moveNotebook,
+  moveNotebookByKey,
+  moveNotes,
+  placeNotebooks,
+  wouldCycle,
+} from "@/lib/actions";
 import { update } from "@/lib/local/repo";
 import type { Notebook, Tag } from "@/lib/model";
+import {
+  describePlacement,
+  dropPositionAt,
+  planNotebookMove,
+  withChanges,
+  type DropPosition,
+  type KeyMove,
+  type NotebookChange,
+} from "@/lib/notebook-move";
+import { notebookShortcut } from "@/lib/shortcuts";
+import { displayTitle } from "@/lib/text";
 import { useDb } from "../app-provider";
 import { useToast } from "../toast";
 import { Button, IconButton, Input, Modal, TAG_COLORS, TagDot, cn } from "../ui";
+import { dragKind, droppedId, leftTarget, startDrag } from "./drag";
 import type { NotesData } from "./use-notes-data";
+
+/** Drop targets besides notebooks: the end of the top level, and the Unfiled view. */
+const TOP_LEVEL = "#top";
+const UNFILED = "#unfiled";
+
+const DROP_STYLES: Record<DropPosition, string> = {
+  before: "shadow-[inset_0_2px_0_0_var(--accent)]",
+  after: "shadow-[inset_0_-2px_0_0_var(--accent)]",
+  inside: "ring-2 ring-inset ring-accent",
+};
+
+const KEY_MOVE_LIMITS: Record<KeyMove, string> = {
+  up: "is already first",
+  down: "is already last",
+  in: "has no notebook above it to go into",
+  out: "is already at the top level",
+};
 
 export interface NotesFilter {
   view: "all" | "pinned" | "unfiled" | "archive" | "trash";
@@ -42,6 +80,120 @@ export function NotesSidebar({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<{ mode: "create" | "rename"; parentId: string | null; notebook?: Notebook } | null>(null);
   const [editingTag, setEditingTag] = useState<Tag | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ target: string; position: DropPosition } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const navRef = useRef<HTMLElement>(null);
+  const focusAfterMove = useRef<NotebookChange | null>(null);
+
+  // A notebook moved with the keyboard can be re-rendered under a new parent,
+  // which drops focus. Once the move shows up in the data, focus it again.
+  useEffect(() => {
+    const want = focusAfterMove.current;
+    if (!want) return;
+    const nb = data.notebookById.get(want.id);
+    if (!nb || nb.parentId !== want.parentId || nb.sortOrder !== want.sortOrder) return;
+    const button = navRef.current?.querySelector<HTMLElement>(`[data-notebook-id="${CSS.escape(want.id)}"]`);
+    if (button) {
+      focusAfterMove.current = null;
+      if (document.activeElement !== button) button.focus();
+    }
+  }, [data.notebookById, expanded]);
+
+  /** Expands every notebook above `id` so it stays visible after a move. */
+  function reveal(id: string, notebooks: Notebook[]) {
+    const byId = new Map(notebooks.map((n) => [n.id, n]));
+    const open: string[] = [];
+    for (let p = byId.get(id)?.parentId; p && !open.includes(p); p = byId.get(p)?.parentId ?? null) open.push(p);
+    if (open.length) setExpanded((s) => new Set([...s, ...open]));
+  }
+
+  async function keyMove(nb: Notebook, move: KeyMove) {
+    const changes = await moveNotebookByKey(db, nb.id, move);
+    if (changes.length === 0) {
+      setAnnouncement(`${nb.name} ${KEY_MOVE_LIMITS[move]}.`);
+      return;
+    }
+    const next = withChanges(data.notebooks, changes);
+    reveal(nb.id, next);
+    focusAfterMove.current = changes.find((c) => c.id === nb.id) ?? null;
+    setAnnouncement(`Moved. ${describePlacement(next, nb.id)}.`);
+  }
+
+  function endDrag() {
+    setDraggingId(null);
+    setDrop(null);
+  }
+
+  /**
+   * Drag handlers for a drop target. Notes can go into a notebook or Unfiled;
+   * notebooks can go before, after or inside another notebook, or to the end
+   * of the top level. Drops that would change nothing are not offered.
+   */
+  function dropTarget(target: string, accepts: { notes: boolean; notebooks: boolean }) {
+    const notebookId = target === TOP_LEVEL || target === UNFILED ? null : target;
+    return {
+      onDragOver(e: DragEvent<HTMLElement>) {
+        const kind = dragKind(e.dataTransfer.types);
+        if (!kind || (kind === "note" && !accepts.notes) || (kind === "notebook" && !accepts.notebooks)) return;
+        let position: DropPosition = "inside";
+        if (kind === "notebook") {
+          if (!draggingId) return;
+          if (notebookId) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            position = dropPositionAt(e.clientY - rect.top, rect.height);
+          }
+          const plan = planNotebookMove(data.notebooks, draggingId, notebookId, position);
+          if (!plan || plan.length === 0) {
+            if (drop?.target === target) setDrop(null);
+            return;
+          }
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (drop?.target !== target || drop.position !== position) setDrop({ target, position });
+      },
+      onDragLeave(e: DragEvent<HTMLElement>) {
+        if (leftTarget(e) && drop?.target === target) setDrop(null);
+      },
+      onDrop(e: DragEvent<HTMLElement>) {
+        const kind = dragKind(e.dataTransfer.types);
+        if (!kind) return;
+        e.preventDefault();
+        const position = drop?.target === target ? drop.position : "inside";
+        const id = droppedId(e, kind);
+        endDrag();
+        if (kind === "note") void dropNote(id, notebookId);
+        else void dropNotebook(id, notebookId, position);
+      },
+    };
+  }
+
+  async function dropNote(noteId: string, notebookId: string | null) {
+    const note = data.notes.find((n) => n.id === noteId);
+    if (!note) return;
+    const from = note.notebookId && data.notebookById.has(note.notebookId) ? note.notebookId : null;
+    if (!(await moveNotes(db, [noteId], notebookId))) return;
+    const where = notebookId ? (data.notebookById.get(notebookId)?.name ?? "notebook") : "Unfiled";
+    notify(`Moved “${displayTitle(note.title, note.content)}” to ${where}.`, {
+      action: { label: "Undo", run: () => void moveNotes(db, [noteId], from) },
+    });
+  }
+
+  async function dropNotebook(id: string, targetId: string | null, position: DropPosition) {
+    const before = data.notebooks;
+    const changes = await moveNotebook(db, id, targetId, position);
+    if (changes.length === 0) return;
+    const previous = changes.flatMap((c) => {
+      const n = before.find((x) => x.id === c.id);
+      return n ? [{ id: n.id, parentId: n.parentId, sortOrder: n.sortOrder }] : [];
+    });
+    const next = withChanges(before, changes);
+    reveal(id, next);
+    notify(`Moved ${describePlacement(next, id)}.`, {
+      action: { label: "Undo", run: () => void placeNotebooks(db, previous) },
+    });
+  }
 
   const children = (parentId: string | null) => data.notebooks.filter((n) => n.parentId === parentId);
   const views: { view: NotesFilter["view"]; label: string; icon: typeof FileText }[] = [
@@ -64,8 +216,11 @@ export function NotesSidebar({
           className={cn(
             "group flex items-center rounded-lg pr-1 text-sm",
             active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+            draggingId === nb.id && "opacity-50",
+            drop?.target === nb.id && DROP_STYLES[drop.position],
           )}
           style={{ paddingLeft: depth * 12 }}
+          {...dropTarget(nb.id, { notes: true, notebooks: true })}
         >
           <button
             type="button"
@@ -84,6 +239,20 @@ export function NotesSidebar({
           </button>
           <button
             type="button"
+            data-notebook-id={nb.id}
+            draggable
+            onDragStart={(e) => {
+              startDrag(e, "notebook", nb.id);
+              setDraggingId(nb.id);
+            }}
+            onDragEnd={endDrag}
+            onKeyDown={(e) => {
+              const move = notebookShortcut(e);
+              if (!move) return;
+              e.preventDefault();
+              void keyMove(nb, move);
+            }}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowRight Alt+ArrowLeft"
             onClick={() => select({ notebookId: nb.id })}
             className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
           >
@@ -105,7 +274,10 @@ export function NotesSidebar({
   }
 
   return (
-    <nav aria-label="Notebooks and tags" className="space-y-6 p-3">
+    <nav ref={navRef} aria-label="Notebooks and tags" className="space-y-6 p-3">
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       <ul className="space-y-0.5">
         {views.map(({ view, label, icon: Icon }) => {
           const active = filter.view === view && !filter.notebookId && !filter.tagId;
@@ -117,7 +289,9 @@ export function NotesSidebar({
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm",
                   active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+                  view === "unfiled" && drop?.target === UNFILED && DROP_STYLES.inside,
                 )}
+                {...(view === "unfiled" ? dropTarget(UNFILED, { notes: true, notebooks: false }) : {})}
               >
                 <Icon size={15} />
                 {label}
@@ -129,7 +303,13 @@ export function NotesSidebar({
       </ul>
 
       <div>
-        <div className="mb-1 flex items-center justify-between px-2.5">
+        <div
+          className={cn(
+            "mb-1 flex items-center justify-between rounded-lg px-2.5",
+            drop?.target === TOP_LEVEL && DROP_STYLES.inside,
+          )}
+          {...dropTarget(TOP_LEVEL, { notes: false, notebooks: true })}
+        >
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Notebooks</h3>
           <IconButton label="New notebook" className="h-6 w-6" onClick={() => setEditing({ mode: "create", parentId: null })}>
             <FolderPlus size={14} />

@@ -13,6 +13,7 @@ import {
   type ReviewLog,
   type Tag,
 } from "./model";
+import { planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
 import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
 /**
@@ -66,6 +67,57 @@ export function descendantIds(rootId: string, notebooks: Notebook[]): Set<string
 /** Whether moving `id` under `newParentId` would create a cycle. */
 export function wouldCycle(id: string, newParentId: string | null, notebooks: Notebook[]): boolean {
   return newParentId !== null && descendantIds(id, notebooks).has(newParentId);
+}
+
+/**
+ * Writes planned notebook placements (from notebook-move.ts). Also used to
+ * undo a move by passing the previous placements. Returns what was written.
+ */
+export async function placeNotebooks(db: NookDB, changes: NotebookChange[] | null): Promise<NotebookChange[]> {
+  if (!changes || changes.length === 0) return [];
+  const current = await db.notebooks.bulkGet(changes.map((c) => c.id));
+  const records = changes.flatMap((c, i) => {
+    const nb = current[i];
+    return nb && nb.deletedAt === null ? [{ ...nb, parentId: c.parentId, sortOrder: c.sortOrder }] : [];
+  });
+  if (records.length === 0) return [];
+  await save(db, "notebooks", records);
+  return changes.filter((c) => records.some((r) => r.id === c.id));
+}
+
+/**
+ * Moves a notebook before, after or inside another one (`targetId` null:
+ * to the end of the top level). Returns the placements written: empty when
+ * nothing changed or the move was refused (into its own sub-notebooks).
+ */
+export async function moveNotebook(
+  db: NookDB,
+  id: string,
+  targetId: string | null,
+  position: DropPosition,
+): Promise<NotebookChange[]> {
+  return placeNotebooks(db, planNotebookMove(await live(db, "notebooks"), id, targetId, position));
+}
+
+/** Keyboard version of `moveNotebook`. */
+export async function moveNotebookByKey(db: NookDB, id: string, move: KeyMove): Promise<NotebookChange[]> {
+  return placeNotebooks(db, planKeyMove(await live(db, "notebooks"), id, move));
+}
+
+/**
+ * Files notes into a notebook (`null`: Unfiled). Notes already there, and
+ * deleted notes, are left alone. Returns how many notes moved.
+ */
+export async function moveNotes(db: NookDB, noteIds: string[], notebookId: string | null): Promise<number> {
+  if (notebookId !== null) {
+    const target = await db.notebooks.get(notebookId);
+    if (!target || target.deletedAt !== null) return 0;
+  }
+  const notes = (await db.notes.bulkGet(noteIds)).filter(
+    (n): n is Note => n !== undefined && n.deletedAt === null && n.notebookId !== notebookId,
+  );
+  if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, notebookId })));
+  return notes.length;
 }
 
 /**
