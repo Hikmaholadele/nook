@@ -247,7 +247,7 @@ export function SettingsScreen() {
               <p className="font-medium">Full backup (JSON)</p>
               <p className="text-muted">Notes, notebooks, tags, decks, cards, review history and saved links.</p>
             </div>
-            <Button onClick={() => void exportJson()} disabled={busy !== null}>
+            <Button aria-label="Download full backup (JSON)" onClick={() => void exportJson()} disabled={busy !== null}>
               {busy === "json" ? <Spinner /> : <Download size={15} />} Download
             </Button>
           </div>
@@ -256,7 +256,7 @@ export function SettingsScreen() {
               <p className="font-medium">Notes as Markdown (zip)</p>
               <p className="text-muted">One .md file per note, in notebook folders, readable by other apps.</p>
             </div>
-            <Button onClick={() => void exportMarkdown()} disabled={busy !== null}>
+            <Button aria-label="Download notes as Markdown (zip)" onClick={() => void exportMarkdown()} disabled={busy !== null}>
               {busy === "md" ? <Spinner /> : <FileArchive size={15} />} Download
             </Button>
           </div>
@@ -265,10 +265,17 @@ export function SettingsScreen() {
               <p className="font-medium">Restore from backup</p>
               <p className="text-muted">Merges a Nook backup into your data. Newer edits are never overwritten.</p>
             </div>
-            <Button onClick={() => fileInput.current?.click()} disabled={busy !== null}>
+            <Button aria-label="Choose file to restore from backup" onClick={() => fileInput.current?.click()} disabled={busy !== null}>
               {busy === "import" ? <Spinner /> : <Upload size={15} />} Choose file
             </Button>
-            <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={(e) => void importBackup(e)} />
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label="Backup file to restore"
+              onChange={(e) => void importBackup(e)}
+            />
           </div>
         </div>
       </Section>
@@ -285,7 +292,7 @@ export function SettingsScreen() {
         title="Changes haven't synced yet"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setConfirmSignOut(null)}>
+            <Button variant="ghost" data-autofocus onClick={() => setConfirmSignOut(null)}>
               Stay signed in
             </Button>
             <Button variant="danger" onClick={() => void signOut(confirmSignOut ?? undefined)}>

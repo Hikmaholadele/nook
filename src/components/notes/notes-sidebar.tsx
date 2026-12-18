@@ -274,7 +274,7 @@ function NotebookForm({
         <label className="mb-1.5 block text-sm font-medium" htmlFor="nb-name">
           Name
         </label>
-        <Input id="nb-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="e.g. Biology" />
+        <Input id="nb-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="e.g. Biology" />
       </div>
       <div>
         <label className="mb-1.5 block text-sm font-medium" htmlFor="nb-parent">
@@ -350,7 +350,7 @@ function TagForm({ tag, onSave, onDelete }: { tag: Tag; onSave: (n: string, c: s
         onSave(name, color);
       }}
     >
-      <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={64} aria-label="Tag name" />
+      <Input data-autofocus value={name} onChange={(e) => setName(e.target.value)} maxLength={64} aria-label="Tag name" />
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Colour">
         {Object.keys(TAG_COLORS).map((c) => (
           <button

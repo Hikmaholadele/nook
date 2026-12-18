@@ -238,7 +238,7 @@ function DeckDialog({
             onCreate(String(f.get("name") ?? ""), String(f.get("description") ?? ""));
           }}
         >
-          <Input name="name" autoFocus placeholder="Deck name, e.g. Spanish verbs" aria-label="Deck name" maxLength={200} required />
+          <Input name="name" data-autofocus placeholder="Deck name, e.g. Spanish verbs" aria-label="Deck name" maxLength={200} required />
           <Textarea name="description" placeholder="What is this deck for? (optional)" aria-label="Description" rows={3} maxLength={5000} />
           <div className="flex justify-end">
             <Button type="submit" variant="primary">
