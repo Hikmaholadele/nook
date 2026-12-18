@@ -22,6 +22,8 @@ export function BookmarksScreen() {
 
 type Filter = "all" | "unread" | "read";
 
+const FILTER_LABELS: Record<Filter, string> = { all: "All", unread: "To read", read: "Read" };
+
 function Bookmarks() {
   const { db } = useApp();
   const notify = useToast();
@@ -82,17 +84,16 @@ function Bookmarks() {
       </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-sm" role="tablist">
+        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-sm" role="group" aria-label="Show">
           {(["all", "unread", "read"] as Filter[]).map((f) => (
             <button
               key={f}
-              role="tab"
-              aria-selected={filter === f}
+              aria-pressed={filter === f}
               type="button"
               onClick={() => setFilter(f)}
-              className={cn("rounded-md px-3 py-1.5 capitalize", filter === f ? "bg-surface-2 font-medium" : "text-muted")}
+              className={cn("rounded-md px-3 py-1.5", filter === f ? "bg-surface-2 font-medium" : "text-muted")}
             >
-              {f === "unread" ? "To read" : f}
+              {FILTER_LABELS[f]}
             </button>
           ))}
         </div>
@@ -238,7 +239,7 @@ function BookmarkForm({
     >
       <label className="block">
         <span className="mb-1.5 block text-sm font-medium">Link</span>
-        <Input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" inputMode="url" required />
+        <Input data-autofocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" inputMode="url" required />
         {url && !valid && <span className="mt-1 block text-xs text-danger">Enter a web address starting with http or https.</span>}
       </label>
       <label className="block">

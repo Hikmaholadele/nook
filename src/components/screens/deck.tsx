@@ -446,7 +446,7 @@ function CardForm({
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Text</span>
             <Textarea
-              autoFocus
+              data-autofocus
               value={clozeText}
               onChange={(e) => setClozeText(e.target.value)}
               rows={4}
@@ -470,7 +470,7 @@ function CardForm({
         <>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Front</span>
-            <Textarea autoFocus value={front} onChange={(e) => setFront(e.target.value)} rows={3} placeholder="Question or prompt (Markdown works)" />
+            <Textarea data-autofocus value={front} onChange={(e) => setFront(e.target.value)} rows={3} placeholder="Question or prompt (Markdown works)" />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Back</span>

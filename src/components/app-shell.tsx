@@ -72,8 +72,7 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
       )}
     >
       {icon}
-      {!compact && <span className="truncate">{label}</span>}
-      <span className="sr-only">{label}</span>
+      <span className={compact ? "sr-only" : "truncate"}>{label}</span>
     </button>
   );
 }
