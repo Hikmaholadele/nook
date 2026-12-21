@@ -98,3 +98,7 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 - State-changing endpoints require a JSON content type and a same-origin `Origin` header.
 - Note Markdown is rendered without raw HTML, and external links open with `rel="noopener noreferrer nofollow"`. Bookmarks only link out for `http(s)` URLs.
 - Standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.ts`.
+
+## Dialogs
+
+Every dialog except the command palette uses the `Modal` component in `src/components/ui.tsx`, built on the native `<dialog>` element opened with `showModal()`, so the browser handles the focus trap, Escape and the inert background. The dialog is named by its title. Because the content mounts before the dialog is shown, React's `autoFocus` has no effect inside it; mark the element that should receive focus on open with `data-autofocus` instead (the first field of a form, or the safe choice in a confirmation). Without one, the Close button gets focus. On close, focus returns to the element that opened the dialog when it is still on the page and enabled.

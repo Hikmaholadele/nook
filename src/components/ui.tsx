@@ -155,7 +155,15 @@ export function EmptyState({
   );
 }
 
-/** Accessible modal built on the native <dialog> element. */
+/**
+ * Accessible modal built on the native <dialog> element.
+ *
+ * Focus management: on open, focus moves to the first element marked
+ * `data-autofocus` (React's `autoFocus` cannot work here, because the content
+ * mounts before the dialog is shown), or else to the Close button. On close,
+ * focus goes back to the element that opened the dialog, if it is still on
+ * the page.
+ */
 export function Modal({
   open,
   onClose,
@@ -172,12 +180,21 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      const active = document.activeElement;
+      opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    } else if (!open) {
+      if (dialog.open) dialog.close();
+      returnFocus(opener.current);
+      opener.current = null;
+    }
   }, [open]);
 
   return (
@@ -209,6 +226,13 @@ export function Modal({
       )}
     </dialog>
   );
+}
+
+/** Move focus back to the element that opened a dialog, if it is still usable. */
+export function returnFocus(el: HTMLElement | null): void {
+  if (!el || !el.isConnected || document.activeElement === el) return;
+  if (el instanceof HTMLButtonElement && el.disabled) return;
+  el.focus({ preventScroll: true });
 }
 
 export const TAG_COLORS: Record<string, string> = {
