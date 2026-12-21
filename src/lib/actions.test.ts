@@ -10,6 +10,10 @@ import {
   ensureTag,
   generateCardsFromNote,
   isSafeUrl,
+  moveNotebook,
+  moveNotebookByKey,
+  moveNotes,
+  placeNotebooks,
   normaliseUrl,
   saveBookmark,
   setNoteTags,
@@ -21,6 +25,57 @@ import { live } from "./local/repo";
 import { schedulerConfigFor } from "./srs/deck-options";
 
 const fresh = () => new NookDB(`actions-${Math.random()}`);
+
+describe("moving notebooks and notes", () => {
+  it("reorders and nests notebooks, refusing cycles", async () => {
+    const db = fresh();
+    const a = await createNotebook(db, "A");
+    const b = await createNotebook(db, "B");
+    const c = await createNotebook(db, "C");
+    const order = async (parentId: string | null) =>
+      (await live(db, "notebooks"))
+        .filter((n) => n.parentId === parentId)
+        .sort((x, y) => x.sortOrder - y.sortOrder)
+        .map((n) => n.name);
+
+    expect(await moveNotebook(db, c.id, a.id, "before")).toHaveLength(1);
+    expect(await order(null)).toEqual(["C", "A", "B"]);
+
+    expect(await moveNotebook(db, b.id, a.id, "inside")).toEqual([{ id: b.id, parentId: a.id, sortOrder: 1 }]);
+    expect(await order(a.id)).toEqual(["B"]);
+    expect(await moveNotebook(db, a.id, b.id, "inside")).toEqual([]);
+    expect(await moveNotebook(db, a.id, b.id, "after")).toEqual([]);
+
+    const undo = { id: b.id, parentId: a.id, sortOrder: 1 };
+    expect(await moveNotebookByKey(db, b.id, "out")).toHaveLength(1);
+    expect(await order(null)).toEqual(["C", "A", "B"]);
+    expect(await moveNotebookByKey(db, c.id, "up")).toEqual([]);
+
+    // Undo restores the earlier placement.
+    expect(await placeNotebooks(db, [undo])).toEqual([undo]);
+    expect(await order(a.id)).toEqual(["B"]);
+    expect(await db.outbox.where("collection").equals("notebooks").count()).toBe(3);
+  });
+
+  it("files notes into a notebook and back to Unfiled", async () => {
+    const db = fresh();
+    const work = await createNotebook(db, "Work");
+    const one = await createNote(db, { title: "One" });
+    const two = await createNote(db, { title: "Two", notebookId: work.id });
+    const gone = await createNote(db, { title: "Gone" });
+    await db.notes.update(gone.id, { deletedAt: Date.now() });
+
+    expect(await moveNotes(db, [one.id, two.id, gone.id, "missing"], work.id)).toBe(1);
+    expect((await db.notes.get(one.id))?.notebookId).toBe(work.id);
+    expect((await db.notes.get(gone.id))?.notebookId).toBeNull();
+
+    expect(await moveNotes(db, [one.id], null)).toBe(1);
+    expect((await db.notes.get(one.id))?.notebookId).toBeNull();
+
+    await deleteNotebook(db, work.id);
+    expect(await moveNotes(db, [one.id], work.id)).toBe(0);
+  });
+});
 
 describe("notebooks", () => {
   it("nests notebooks and detects cycles", async () => {

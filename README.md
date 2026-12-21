@@ -14,7 +14,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 
 - **Accounts**: email and password registration, secure HTTP-only session cookies, sign out on all devices.
 - **Markdown notes**: write, split or preview modes; toolbar and shortcuts; GitHub-flavoured Markdown (tables, task lists you can tick straight from the preview); list continuation; autosave.
-- **Organisation**: nested notebooks (folders), coloured tags, pinning, archive, trash with undo.
+- **Organisation**: nested notebooks (folders) you can reorder and nest by drag and drop or from the keyboard, notes you can drag into a notebook, coloured tags, pinning, archive, trash with undo.
 - **Linked notes**: `[[Note title]]` links between notes, with a "Linked from" backlinks list.
 - **Full-text search**: across notes, saved links and cards, with prefix matching, typo tolerance, highlighted snippets and notebook, tag and type filters. A command palette (Ctrl/⌘+K) searches from anywhere.
 - **Flashcards**: decks and cards with Markdown on both sides. Write `Question :: Answer` or `Q:` / `A:` lines in a note and generate cards from it; duplicates are skipped. Cloze deletions (`The {{c1::answer}} is hidden`) make one card per number, from a note or the deck's card dialog.

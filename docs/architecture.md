@@ -34,6 +34,8 @@ Cloze cards are stored as ordinary front/back cards: `src/lib/cards/cloze.ts` ex
 
 Markdown import (`src/lib/import/markdown.ts`) runs entirely in the browser: picked files and zips are parsed into notes, folder paths are resolved to notebooks (creating missing ones), and the new notebooks, tags, notes and tag links are written with `save()` in that order, so they sync like any other edit. Zip entries are filtered from the zip directory before they are inflated, with per-note (1 MB) and per-import (5,000 notes, 100 MB) limits.
 
+Notebook order is the `sortOrder` number among siblings (ties broken by name). Moves are planned by pure functions in `src/lib/notebook-move.ts`: a moved notebook normally gets a `sortOrder` halfway between its new neighbours, so one record changes and syncs; only when neighbours share a value (after an import, for example) or the gap is too small are the siblings renumbered, and then only records whose value changes are written. The same planner backs drag and drop and the Alt+arrow keyboard moves, and refuses moves into a notebook's own sub-notebooks. Drags use native HTML drag events with private data types (`src/components/notes/drag.ts`), so targets can tell notes from notebooks before the drop and dropping on a text field inserts nothing.
+
 On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, for example), and deleting a notebook moves its notes to Unfiled rather than deleting them.
 
 ## Sync protocol
@@ -88,7 +90,7 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 
 ## Keyboard shortcuts
 
-`src/lib/shortcuts.ts` defines every shortcut once: its scope (anywhere, note editor, review session, forms), description and key combinations. The key handlers in the app shell, note editor, review screen and Ctrl/⌘+Enter forms resolve keyboard events through small pure functions in that module (`globalShortcut`, `editorShortcut`, `reviewShortcut`, `matchesShortcut`), and the reference sheet (`src/components/shortcut-sheet.tsx`, opened with `?` or from the command palette) renders the same definitions. Tests check that every listed combination triggers its action, so the sheet cannot drift from the handlers. Page-level shortcuts ignore keys typed into text fields and keys pressed inside an open dialog.
+`src/lib/shortcuts.ts` defines every shortcut once: its scope (anywhere, note editor, notebook list, review session, forms), description and key combinations. The key handlers in the app shell, note editor, review screen and Ctrl/⌘+Enter forms resolve keyboard events through small pure functions in that module (`globalShortcut`, `editorShortcut`, `notebookShortcut`, `reviewShortcut`, `matchesShortcut`), and the reference sheet (`src/components/shortcut-sheet.tsx`, opened with `?` or from the command palette) renders the same definitions. Tests check that every listed combination triggers its action, so the sheet cannot drift from the handlers. Page-level shortcuts ignore keys typed into text fields and keys pressed inside an open dialog.
 
 ## Security notes
 
