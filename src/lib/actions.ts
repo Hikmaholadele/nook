@@ -107,22 +107,6 @@ export async function moveNotebookByKey(db: NookDB, id: string, move: KeyMove): 
 }
 
 /**
- * Files notes into a notebook (`null`: Unfiled). Notes already there, and
- * deleted notes, are left alone. Returns how many notes moved.
- */
-export async function moveNotes(db: NookDB, noteIds: string[], notebookId: string | null): Promise<number> {
-  if (notebookId !== null) {
-    const target = await db.notebooks.get(notebookId);
-    if (!target || target.deletedAt !== null) return 0;
-  }
-  const notes = (await db.notes.bulkGet(noteIds)).filter(
-    (n): n is Note => n !== undefined && n.deletedAt === null && n.notebookId !== notebookId,
-  );
-  if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, notebookId })));
-  return notes.length;
-}
-
-/**
  * Deletes a notebook and its sub-notebooks. Their notes are kept and moved
  * to "Unfiled" so nothing written is lost by tidying up folders.
  */
@@ -165,9 +149,8 @@ export async function deleteTag(db: NookDB, tagId: string): Promise<void> {
   await remove(db, "tags", [tagId]);
 }
 
+/** Moves a note to the trash. It keeps its tags, so restoring brings them back. */
 export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
-  const links = await db.noteTags.where("noteId").equals(noteId).toArray();
-  await remove(db, "noteTags", links.map((l) => l.id));
   await remove(db, "notes", [noteId]);
 }
 
@@ -178,6 +161,8 @@ export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
  */
 export async function emptyTrash(db: NookDB): Promise<number> {
   const trashed = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
+  const links = await db.noteTags.where("noteId").anyOf(trashed.map((n) => n.id)).primaryKeys();
+  await remove(db, "noteTags", links);
   if (trashed.length) await save(db, "notes", trashed.map((n) => ({ ...n, title: "", content: "" })));
   await removeUnusedAttachments(db, { skipGrace: new Set(trashed.flatMap((n) => attachmentIds(n.content))) });
   return trashed.length;

@@ -18,11 +18,11 @@ import {
   deleteTag,
   moveNotebook,
   moveNotebookByKey,
-  moveNotes,
   placeNotebooks,
   wouldCycle,
 } from "@/lib/actions";
 import { update } from "@/lib/local/repo";
+import { moveNotes } from "@/lib/note-bulk";
 import type { Notebook, Tag } from "@/lib/model";
 import {
   describePlacement,
@@ -34,11 +34,11 @@ import {
   type NotebookChange,
 } from "@/lib/notebook-move";
 import { notebookShortcut } from "@/lib/shortcuts";
-import { displayTitle } from "@/lib/text";
+import { countNotes, displayTitle } from "@/lib/text";
 import { useDb } from "../app-provider";
 import { useToast } from "../toast";
 import { Button, IconButton, Input, Modal, TAG_COLORS, TagDot, cn } from "../ui";
-import { dragKind, droppedId, leftTarget, startDrag } from "./drag";
+import { dragKind, droppedIds, leftTarget, startDrag } from "./drag";
 import type { NotesData } from "./use-notes-data";
 
 /** Drop targets besides notebooks: the end of the top level, and the Unfiled view. */
@@ -163,22 +163,22 @@ export function NotesSidebar({
         if (!kind) return;
         e.preventDefault();
         const position = drop?.target === target ? drop.position : "inside";
-        const id = droppedId(e, kind);
+        const ids = droppedIds(e, kind);
         endDrag();
-        if (kind === "note") void dropNote(id, notebookId);
-        else void dropNotebook(id, notebookId, position);
+        if (kind === "note") void dropNotes(ids, notebookId);
+        else if (ids.length) void dropNotebook(ids[0], notebookId, position);
       },
     };
   }
 
-  async function dropNote(noteId: string, notebookId: string | null) {
-    const note = data.notes.find((n) => n.id === noteId);
-    if (!note) return;
-    const from = note.notebookId && data.notebookById.has(note.notebookId) ? note.notebookId : null;
-    if (!(await moveNotes(db, [noteId], notebookId))) return;
+  async function dropNotes(noteIds: string[], notebookId: string | null) {
+    const { count, undo } = await moveNotes(db, noteIds, notebookId);
+    if (count === 0) return;
+    const note = noteIds.length === 1 ? data.notes.find((n) => n.id === noteIds[0]) : undefined;
+    const what = note ? `“${displayTitle(note.title, note.content)}”` : countNotes(count);
     const where = notebookId ? (data.notebookById.get(notebookId)?.name ?? "notebook") : "Unfiled";
-    notify(`Moved “${displayTitle(note.title, note.content)}” to ${where}.`, {
-      action: { label: "Undo", run: () => void moveNotes(db, [noteId], from) },
+    notify(`Moved ${what} to ${where}.`, {
+      action: { label: "Undo", run: () => void undo() },
     });
   }
 

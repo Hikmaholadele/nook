@@ -38,6 +38,11 @@ export function displayTitle(title: string, content: string): string {
   return first ? first.slice(0, 80) : "Untitled";
 }
 
+/** "1 note", "3 notes". */
+export function countNotes(n: number): string {
+  return `${n} note${n === 1 ? "" : "s"}`;
+}
+
 export function wordCount(md: string): number {
   const text = stripMarkdown(md);
   return text ? text.split(/\s+/).filter(Boolean).length : 0;
