@@ -34,7 +34,7 @@ export class AuthRequestError extends Error {
   }
 }
 
-async function post(path: string, body: unknown): Promise<{ user: SessionUser }> {
+async function postJson<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -53,6 +53,12 @@ async function post(path: string, body: unknown): Promise<{ user: SessionUser }>
       data.details?.fieldErrors ?? {},
     );
   }
+  return data as T;
+}
+
+/** For endpoints that sign the user in. */
+async function post(path: string, body: unknown): Promise<{ user: SessionUser }> {
+  const data = await postJson<{ user: SessionUser }>(path, body);
   cacheUser(data.user);
   return data;
 }
@@ -61,6 +67,12 @@ export const login = (email: string, password: string) => post("/api/auth/login"
 
 export const register = (name: string, email: string, password: string) =>
   post("/api/auth/register", { name, email, password });
+
+export const requestPasswordReset = (email: string) =>
+  postJson<{ ok: true }>("/api/auth/forgot-password", { email });
+
+export const resetPassword = (token: string, password: string) =>
+  post("/api/auth/reset-password", { token, password });
 
 export async function logout(everywhere = false): Promise<void> {
   cacheUser(null);

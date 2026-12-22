@@ -5,7 +5,7 @@ import { getDb } from "../db/client";
 import { users } from "../db/schema";
 import { SESSION_COOKIE, verifySession } from "./session";
 
-const BCRYPT_COST = 12;
+export const BCRYPT_COST = 12;
 // Compared against when the email is unknown, so both paths take as long.
 const DUMMY_HASH = "$2b$12$qyLTj6/WbhV/1UiE9t0aU.AGpHSAvmJ1zPziemqxLoE4cqiM/BfJG";
 
