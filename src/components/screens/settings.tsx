@@ -1,7 +1,8 @@
 "use client";
 
+import { useLiveQuery } from "dexie-react-hooks";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Download, FileArchive, FileText, FolderOpen, LogOut, Monitor, Moon, RefreshCw, Sun, Upload } from "lucide-react";
+import { Download, FileArchive, FileText, FolderOpen, ImageOff, LogOut, Monitor, Moon, RefreshCw, Sun, Upload } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { useToast } from "@/components/toast";
 import { Button, Card, Input, Modal, Spinner, cn } from "@/components/ui";
@@ -13,6 +14,8 @@ import {
   restoreBackup,
 } from "@/lib/backup/backup";
 import { describeImport, importNotes, parseImportSources, readFiles } from "@/lib/import/markdown";
+import { MAX_ACCOUNT_IMAGE_BYTES } from "@/lib/attachments/image";
+import { imagesFor, removeUnusedAttachments } from "@/lib/attachments/store";
 import { live } from "@/lib/local/repo";
 import { relativeTime } from "@/lib/text";
 
@@ -45,6 +48,21 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState<null | { everywhere: boolean }>(null);
 
+  const images = useLiveQuery(async () => {
+    const all = await live(db, "attachments");
+    return { count: all.length, bytes: all.reduce((n, a) => n + a.size, 0) };
+  }, [db]);
+
+  async function cleanUpImages() {
+    setBusy("images");
+    try {
+      const removed = await removeUnusedAttachments(db);
+      notify(removed ? `Removed ${removed} unused image${removed === 1 ? "" : "s"}.` : "No unused images to remove.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function exportJson() {
     setBusy("json");
     const backup = await createBackup(db);
@@ -66,7 +84,8 @@ export function SettingsScreen() {
       const n = names.get(l.tagId);
       if (n) byNote.set(l.noteId, [...(byNote.get(l.noteId) ?? []), n]);
     }
-    const zip = notesToMarkdownZip(notes, notebooks, byNote);
+    const images = await imagesFor(db, notes.map((n) => n.content));
+    const zip = notesToMarkdownZip(notes, notebooks, byNote, images);
     download(zip as BlobPart, `nook-notes-${stamp()}.zip`, "application/zip");
     setBusy(null);
   }
@@ -154,6 +173,21 @@ export function SettingsScreen() {
             <RefreshCw size={15} className={cn(sync.state === "syncing" && "animate-spin")} /> Sync now
           </Button>
         </div>
+        {images && images.count > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-sm">
+            <div>
+              <p className="font-medium">Images</p>
+              <p className="text-muted">
+                {images.count} image{images.count === 1 ? "" : "s"}, {(images.bytes / 1_000_000).toFixed(1)} of{" "}
+                {MAX_ACCOUNT_IMAGE_BYTES / 1_000_000} MB. Images no longer used in any note or card can be removed a day after
+                they were added.
+              </p>
+            </div>
+            <Button onClick={() => void cleanUpImages()} disabled={busy !== null}>
+              {busy === "images" ? <Spinner /> : <ImageOff size={15} />} Remove unused images
+            </Button>
+          </div>
+        )}
       </Section>
 
       <Section title="Appearance">
@@ -245,7 +279,7 @@ export function SettingsScreen() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div className="text-sm">
               <p className="font-medium">Full backup (JSON)</p>
-              <p className="text-muted">Notes, notebooks, tags, decks, cards, review history and saved links.</p>
+              <p className="text-muted">Notes, images, notebooks, tags, decks, cards, review history and saved links.</p>
             </div>
             <Button aria-label="Download full backup (JSON)" onClick={() => void exportJson()} disabled={busy !== null}>
               {busy === "json" ? <Spinner /> : <Download size={15} />} Download
@@ -254,7 +288,7 @@ export function SettingsScreen() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div className="text-sm">
               <p className="font-medium">Notes as Markdown (zip)</p>
-              <p className="text-muted">One .md file per note, in notebook folders, readable by other apps.</p>
+              <p className="text-muted">One .md file per note, in notebook folders, with images alongside, readable by other apps.</p>
             </div>
             <Button aria-label="Download notes as Markdown (zip)" onClick={() => void exportMarkdown()} disabled={busy !== null}>
               {busy === "md" ? <Spinner /> : <FileArchive size={15} />} Download

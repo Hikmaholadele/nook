@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
+import type { ImageType } from "../../lib/attachments/image";
 import {
   type AnyPgColumn,
   bigint,
   boolean,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -196,6 +198,39 @@ export const bookmarks = pgTable(
   syncIndexes("bookmarks"),
 );
 
+export const attachments = pgTable(
+  "attachments",
+  {
+    ...syncColumns(),
+    name: text("name").notNull(),
+    type: text("type").$type<ImageType>().notNull(),
+    size: integer("size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+  },
+  syncIndexes("attachments"),
+);
+
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
+
+/**
+ * Image bytes, kept out of the synced tables so a pull never has to carry
+ * them. A row can arrive before or after its `attachments` record.
+ */
+export const attachmentFiles = pgTable(
+  "attachment_files",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    type: text("type").$type<ImageType>().notNull(),
+    size: integer("size").notNull(),
+    data: bytea("data").notNull(),
+  },
+  (t) => [primaryKey({ name: "attachment_files_pk", columns: [t.userId, t.id] })],
+);
+
 export const syncedTables = {
   notebooks,
   notes,
@@ -205,4 +240,5 @@ export const syncedTables = {
   cards,
   reviewLogs,
   bookmarks,
+  attachments,
 };

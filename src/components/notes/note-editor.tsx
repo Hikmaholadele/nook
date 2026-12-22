@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Archive,
@@ -14,6 +14,7 @@ import {
   Download,
   Eye,
   Heading2,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -34,6 +35,10 @@ import {
   restoreNote,
   setNoteTags,
 } from "@/lib/actions";
+import { IMAGE_TYPES, ImageError, prepareImage, type PreparedImage } from "@/lib/attachments/image";
+import { attachmentMarkdown } from "@/lib/attachments/refs";
+import { addAttachments, imagesFor } from "@/lib/attachments/store";
+import { notesToMarkdownZip } from "@/lib/backup/backup";
 import { extractCards } from "@/lib/cards/extract";
 import { setTaskChecked } from "@/lib/markdown/tasks";
 import { editorShortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
@@ -44,7 +49,7 @@ import { useDb } from "../app-provider";
 import { Markdown } from "../markdown";
 import { useMacKeys } from "../shortcut-sheet";
 import { useToast } from "../toast";
-import { Button, IconButton, Modal, TagDot, cn } from "../ui";
+import { Button, IconButton, Modal, Spinner, TagDot, cn } from "../ui";
 import type { NotesData } from "./use-notes-data";
 
 type Mode = "write" | "preview" | "split";
@@ -84,6 +89,10 @@ export function NoteEditor({
   );
   const [cardsOpen, setCardsOpen] = useState(false);
   const dirty = useRef(false);
+  const mounted = useRef(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const [addingImages, setAddingImages] = useState(false);
+  /** Always the latest text, for work that finishes after a later edit. */
   const lastPending = useRef<{ title: string; content: string }>({ title: note.title, content: note.content });
   const lastSaved = useRef({ title: note.title, content: note.content });
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -94,6 +103,7 @@ export function NoteEditor({
     if (dirty.current) return;
     if (note.title !== lastSaved.current.title || note.content !== lastSaved.current.content) {
       lastSaved.current = { title: note.title, content: note.content };
+      lastPending.current = lastSaved.current;
       setTitle(note.title);
       setContent(note.content);
     }
@@ -102,7 +112,9 @@ export function NoteEditor({
   // Flush pending edits when leaving the note.
   useEffect(() => {
     const id = note.id;
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       clearTimeout(timer.current);
       if (dirty.current) void update(db, "notes", id, lastPending.current);
     };
@@ -133,6 +145,64 @@ export function NoteEditor({
     const next = setTaskChecked(content, line, checked);
     if (next !== null && next !== content) onContent(next);
   };
+
+  /** Stores picked, pasted or dropped images and puts them at the cursor. */
+  async function addImages(files: File[]) {
+    if (files.length === 0) return;
+    setAddingImages(true);
+    try {
+      const images: { name: string; image: PreparedImage }[] = [];
+      const problems = new Set<string>();
+      for (const file of files) {
+        try {
+          images.push({ name: file.name, image: await prepareImage(file) });
+        } catch (err) {
+          problems.add(err instanceof ImageError ? err.message : "That image could not be added.");
+        }
+      }
+      for (const problem of problems) notify(problem, { tone: "error" });
+      if (images.length === 0) return;
+
+      const text = (await addAttachments(db, images)).map((a) => attachmentMarkdown(a.id, a.name)).join("\n\n");
+      if (!mounted.current) {
+        // The person moved on to another note while the image was processed.
+        const saved = await db.notes.get(note.id);
+        if (saved) await update(db, "notes", note.id, { content: `${saved.content}\n\n${text}`.trimStart() });
+        return;
+      }
+      const latest = lastPending.current;
+      const el = textarea.current;
+      const start = el?.selectionStart ?? latest.content.length;
+      const end = el?.selectionEnd ?? start;
+      const next = { ...latest, content: latest.content.slice(0, start) + text + latest.content.slice(end) };
+      setContent(next.content);
+      scheduleSave(next);
+      requestAnimationFrame(() => {
+        // Do not pull focus out of the title or tag field.
+        if (!el || document.activeElement instanceof HTMLInputElement) return;
+        el.focus();
+        el.setSelectionRange(start + text.length, start + text.length);
+      });
+    } catch {
+      notify("The image could not be saved on this device.", { tone: "error" });
+    } finally {
+      setAddingImages(false);
+    }
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+    // Office apps add a picture of copied text; the text is what was meant.
+    if (files.length === 0 || e.clipboardData.types.includes("text/plain")) return;
+    e.preventDefault();
+    void addImages(files);
+  }
+
+  function onDrop(e: DragEvent<HTMLTextAreaElement>) {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault(); // otherwise the browser leaves the app to open the file
+    void addImages([...e.dataTransfer.files]);
+  }
 
   function setModePersist(m: Mode) {
     setMode(m);
@@ -234,11 +304,27 @@ export function NoteEditor({
   const inTrash = note.deletedAt !== null;
   const words = wordCount(content);
 
-  function exportMarkdown() {
-    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  /** Downloads the note as .md, or as a zip when it has images to go with it. */
+  async function exportMarkdown() {
+    const images = await imagesFor(db, [content]);
+    const zip = images.size > 0;
+    const tagNames = tags.flatMap((id) => data.tagById.get(id)?.name ?? []);
+    const blob = zip
+      ? new Blob(
+          [
+            notesToMarkdownZip(
+              [{ ...note, title, content, notebookId: null, deletedAt: null }],
+              [],
+              new Map([[note.id, tagNames]]),
+              images,
+            ) as BlobPart,
+          ],
+          { type: "application/zip" },
+        )
+      : new Blob([content], { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${safeFileName(displayTitle(title, content))}.md`;
+    a.download = `${safeFileName(displayTitle(title, content))}.${zip ? "zip" : "md"}`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -323,7 +409,7 @@ export function NoteEditor({
           >
             {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
           </IconButton>
-          <IconButton label="Download as Markdown" onClick={exportMarkdown}>
+          <IconButton label="Download as Markdown" onClick={() => void exportMarkdown()}>
             <Download size={16} />
           </IconButton>
           {!inTrash && (
@@ -372,6 +458,26 @@ export function NoteEditor({
                 </IconButton>
                 );
               })}
+              <IconButton
+                label={addingImages ? "Adding image" : "Add image"}
+                onClick={() => imageInput.current?.click()}
+                disabled={addingImages}
+              >
+                {addingImages ? <Spinner /> : <ImagePlus size={15} />}
+              </IconButton>
+              <input
+                ref={imageInput}
+                type="file"
+                multiple
+                accept={IMAGE_TYPES.join(",")}
+                className="hidden"
+                aria-label="Images to add"
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  void addImages(files);
+                }}
+              />
             </div>
           )}
 
@@ -382,7 +488,12 @@ export function NoteEditor({
                 value={content}
                 onChange={(e) => onContent(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder={"Start writing… Markdown works here.\n\nTip: write `Question :: Answer` to turn a line into a flashcard, and [[Note title]] to link notes."}
+                onPaste={onPaste}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                }}
+                onDrop={onDrop}
+                placeholder={"Start writing… Markdown works here.\n\nTip: write `Question :: Answer` to turn a line into a flashcard, and [[Note title]] to link notes. Paste or drop images to add them."}
                 aria-label="Note content"
                 spellCheck
                 className="min-h-[60vh] w-full resize-none bg-transparent font-mono text-[14.5px] leading-7 outline-none placeholder:text-muted/60"

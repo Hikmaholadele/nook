@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { syncFiles } from "@/lib/attachments/transfer";
 import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
 import { NookDB, databaseName } from "@/lib/local/db";
 import { onLocalChange } from "@/lib/local/repo";
@@ -126,8 +127,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         await syncOnce(db);
         setLastSyncedAt(Date.now());
-        setSyncState("idle");
-        setSyncError(null);
+        const files = await syncFiles(db);
+        setSyncState(files.error ? "error" : "idle");
+        setSyncError(files.error);
       } catch (err) {
         if (err instanceof SyncAuthError) {
           // The session expired or was revoked. Keep local data; ask to sign in.
@@ -171,7 +173,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [db, runSync]);
 
-  const pending = useLiveQuery(() => (db ? db.outbox.count() : 0), [db], 0);
+  const pending = useLiveQuery(async () => {
+    if (!db) return 0;
+    const [records, files] = await Promise.all([db.outbox.count(), db.files.where("uploaded").equals(0).count()]);
+    return records + files;
+  }, [db], 0);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
