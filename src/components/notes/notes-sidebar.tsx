@@ -83,6 +83,8 @@ export function NotesSidebar({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ target: string; position: DropPosition } | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  /** Sets the live region text; a repeat of the same message is changed slightly so it is read again. */
+  const announce = (text: string) => setAnnouncement((prev) => (prev === text ? `${text}\u00a0` : text));
   const navRef = useRef<HTMLElement>(null);
   const focusAfterMove = useRef<NotebookChange | null>(null);
 
@@ -111,13 +113,13 @@ export function NotesSidebar({
   async function keyMove(nb: Notebook, move: KeyMove) {
     const changes = await moveNotebookByKey(db, nb.id, move);
     if (changes.length === 0) {
-      setAnnouncement(`${nb.name} ${KEY_MOVE_LIMITS[move]}.`);
+      announce(`${nb.name} ${KEY_MOVE_LIMITS[move]}.`);
       return;
     }
     const next = withChanges(data.notebooks, changes);
     reveal(nb.id, next);
     focusAfterMove.current = changes.find((c) => c.id === nb.id) ?? null;
-    setAnnouncement(`Moved. ${describePlacement(next, nb.id)}.`);
+    announce(`Moved. ${describePlacement(next, nb.id)}.`);
   }
 
   function endDrag() {
@@ -224,7 +226,8 @@ export function NotesSidebar({
         >
           <button
             type="button"
-            aria-label={open ? "Collapse" : "Expand"}
+            aria-label={`${open ? "Collapse" : "Expand"} ${nb.name}`}
+            aria-expanded={kids.length > 0 ? open : undefined}
             onClick={() =>
               setExpanded((s) => {
                 const next = new Set(s);

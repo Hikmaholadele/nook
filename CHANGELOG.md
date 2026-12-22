@@ -20,6 +20,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Notebook expand and collapse buttons in the sidebar are named after their notebook ("Expand Science") and report whether they are open, instead of every one being announced as "Expand". Repeating a keyboard move that cannot go any further (Alt+↑ on the first notebook, for example) is announced again each time.
 - Dialogs now put focus where you would start typing: the first field of a form dialog (new deck, notebook, tag, link, card) and "Stay signed in" in the sign-out warning. Previously focus landed on the Close button. When a dialog closes, by Escape, the Close button or a form action, focus returns to the control that opened it.
 - Settings buttons are named for what they do, so screen readers no longer hear two identical "Download" buttons: "Download full backup (JSON)", "Download notes as Markdown (zip)" and "Choose file to restore from backup" (the visible labels are unchanged).
 - The sync status button in the sidebar is announced once instead of twice.
