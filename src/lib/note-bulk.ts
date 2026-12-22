@@ -41,7 +41,9 @@ async function patchNotes<K extends keyof BulkFields>(
         const now = await db.notes.bulkGet(before.map((n) => n.id));
         const restored = before.flatMap((old, i) => {
           const current = now[i];
-          return current && !isPurged(current) ? [{ ...current, [field]: old[field] }] : [];
+          // Emptying the trash since then is final. A note that was already blank only looks emptied.
+          const emptied = !current || (isPurged(current) && Boolean(old.title || old.content));
+          return emptied ? [] : [{ ...current, [field]: old[field] }];
         });
         if (restored.length) await save(db, "notes", restored);
       }),

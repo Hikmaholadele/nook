@@ -92,6 +92,15 @@ describe("bulk note changes", () => {
     expect(await live(db, "noteTags")).toHaveLength(0);
   });
 
+  it("undoes trashing a note that was still blank", async () => {
+    const db = fresh();
+    const blank = await createNote(db);
+    const { count, undo } = await trashNotes(db, [blank.id]);
+    expect(count).toBe(1);
+    await undo();
+    expect((await live(db, "notes")).map((n) => n.id)).toEqual([blank.id]);
+  });
+
   it("adds and removes tags without touching the others, and undoes only what it changed", async () => {
     const db = fresh();
     const a = await createNote(db, { title: "A" });
