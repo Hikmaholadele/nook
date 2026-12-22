@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AuthRequestError, login, register } from "@/lib/auth-client";
 import { Logo } from "./logo";
+import { PasswordInput } from "./password-input";
 import { Button, Input, Label, Spinner } from "./ui";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
@@ -64,10 +65,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             </div>
             <div>
               <Label htmlFor="password">Password</Label>
-              <Input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 required
                 minLength={8}
