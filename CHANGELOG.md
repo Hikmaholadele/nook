@@ -23,6 +23,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Images added to a note are visible while writing, as thumbnails above the text. Previously only their Markdown (`![name](attachment:…)`) showed until you switched to Preview or Split. Choosing a thumbnail opens the preview.
 - Notebook expand and collapse buttons in the sidebar are named after their notebook ("Expand Science") and report whether they are open, instead of every one being announced as "Expand". Repeating a keyboard move that cannot go any further (Alt+↑ on the first notebook, for example) is announced again each time.
 - Dialogs now put focus where you would start typing: the first field of a form dialog (new deck, notebook, tag, link, card) and "Stay signed in" in the sign-out warning. Previously focus landed on the Close button. When a dialog closes, by Escape, the Close button or a form action, focus returns to the control that opened it.
 - Restoring a note from the trash, or undoing its deletion, brings its tags back. Previously the tags were lost.

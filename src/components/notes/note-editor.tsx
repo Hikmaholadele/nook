@@ -50,6 +50,7 @@ import { Markdown } from "../markdown";
 import { useMacKeys } from "../shortcut-sheet";
 import { useToast } from "../toast";
 import { Button, IconButton, Modal, Spinner, TagDot, cn } from "../ui";
+import { NoteImages } from "./note-images";
 import type { NotesData } from "./use-notes-data";
 
 type Mode = "write" | "preview" | "split";
@@ -480,6 +481,8 @@ export function NoteEditor({
               />
             </div>
           )}
+
+          {mode === "write" && <NoteImages content={content} onOpen={() => setModePersist("preview")} />}
 
           <div className={cn("mt-2", mode === "split" && "grid gap-6 lg:grid-cols-2")}>
             {mode !== "preview" && (
