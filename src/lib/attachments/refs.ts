@@ -25,6 +25,15 @@ export function attachmentIds(md: string): string[] {
   return [...new Set([...md.matchAll(new RegExp(`${ATTACHMENT_SCHEME}(${UUID})`, "g"))].map((m) => m[1]))];
 }
 
+/** Stored images shown by some Markdown, in order and once each, with their alt text. */
+export function attachmentImages(md: string): { id: string; alt: string }[] {
+  const images = new Map<string, string>();
+  for (const [, alt, id] of md.matchAll(new RegExp(`!\\[([^\\]\\n]*)\\]\\(${ATTACHMENT_SCHEME}(${UUID})[)\\s]`, "g"))) {
+    if (!images.has(id)) images.set(id, alt);
+  }
+  return [...images].map(([id, alt]) => ({ id, alt }));
+}
+
 /** Replaces attachment URLs, leaving those `replace` returns null for. */
 export function replaceAttachmentUrls(md: string, replace: (id: string) => string | null): string {
   return md.replace(new RegExp(`${ATTACHMENT_SCHEME}(${UUID})`, "g"), (whole, id: string) => replace(id) ?? whole);

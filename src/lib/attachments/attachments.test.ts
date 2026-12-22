@@ -6,7 +6,7 @@ import { NookDB } from "../local/db";
 import { live } from "../local/repo";
 import { syncFields, type Notebook } from "../model";
 import { fitWithin, sniffImageType, type PreparedImage } from "./image";
-import { altFromFileName, attachmentIdFromUrl, attachmentIds, attachmentMarkdown } from "./refs";
+import { altFromFileName, attachmentIdFromUrl, attachmentIds, attachmentImages, attachmentMarkdown } from "./refs";
 import { UNUSED_GRACE_MS, addAttachments, imagesFor, removeUnusedAttachments } from "./store";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -57,6 +57,16 @@ describe("attachment references", () => {
     expect(attachmentIdFromUrl("attachment:../../secret")).toBeNull();
     expect(attachmentIdFromUrl(`https://example.com/${id}`)).toBeNull();
     expect(attachmentIds("attachment:nope")).toEqual([]);
+  });
+
+  it("lists the images in a note once each, in order, with their alt text", () => {
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    const md = `![IMG_1](attachment:${a})\n\ntext ![](attachment:${b} "t") ![again](attachment:${a})`;
+    expect(attachmentImages(md)).toEqual([
+      { id: a, alt: "IMG_1" },
+      { id: b, alt: "" },
+    ]);
+    expect(attachmentImages(`[link](attachment:${a}) ![web](https://example.com/a.png)`)).toEqual([]);
   });
 
   it("always has alt text", () => {
