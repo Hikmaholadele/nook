@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable, type Table } from "dexie";
 import type {
+  Attachment,
   Bookmark,
   Card,
   CollectionName,
@@ -19,6 +20,15 @@ export interface OutboxEntry {
   collection: CollectionName;
   id: string;
   queuedAt: number;
+}
+
+/** The bytes of an attachment held on this device. */
+export interface FileEntry {
+  /** Same id as the `attachments` record. */
+  id: string;
+  data: ArrayBuffer;
+  /** 0 until the server has the file (a number so it can be indexed). */
+  uploaded: 0 | 1;
 }
 
 export interface MetaEntry {
@@ -43,6 +53,8 @@ export class NookDB extends Dexie {
   cards!: EntityTable<Card, "id">;
   reviewLogs!: EntityTable<ReviewLog, "id">;
   bookmarks!: EntityTable<Bookmark, "id">;
+  attachments!: EntityTable<Attachment, "id">;
+  files!: EntityTable<FileEntry, "id">;
   outbox!: EntityTable<OutboxEntry, "key">;
   meta!: EntityTable<MetaEntry, "key">;
 
@@ -60,6 +72,11 @@ export class NookDB extends Dexie {
       outbox: "key, collection",
       meta: "key",
     });
+    this.version(2)
+      .stores({ attachments: "id", files: "id, uploaded" })
+      // The previous version of the app skipped over attachments other devices
+      // had already synced, so pull everything once more.
+      .upgrade((tx) => tx.table("meta").delete("cursor"));
   }
 
   /** Typed access to a synced collection by name. */

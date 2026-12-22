@@ -1,3 +1,5 @@
+import type { ImageType } from "./attachments/image";
+
 /**
  * Domain model shared by the browser (IndexedDB) and the server (Postgres).
  *
@@ -111,6 +113,21 @@ export interface Bookmark extends SyncFields {
   read: boolean;
 }
 
+/**
+ * An image used in notes or cards, referred to as `attachment:<id>` in their
+ * Markdown. This record syncs like any other; the image bytes travel
+ * separately (see `src/lib/attachments/transfer.ts`) and never change.
+ */
+export interface Attachment extends SyncFields {
+  /** Original file name. */
+  name: string;
+  type: ImageType;
+  /** Bytes. */
+  size: number;
+  width: number;
+  height: number;
+}
+
 export interface Collections {
   notebooks: Notebook;
   notes: Note;
@@ -120,6 +137,7 @@ export interface Collections {
   cards: Card;
   reviewLogs: ReviewLog;
   bookmarks: Bookmark;
+  attachments: Attachment;
 }
 
 export type CollectionName = keyof Collections;
@@ -133,6 +151,7 @@ export const COLLECTIONS: CollectionName[] = [
   "cards",
   "reviewLogs",
   "bookmarks",
+  "attachments",
 ];
 
 export type AnyRecord = Collections[CollectionName];

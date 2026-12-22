@@ -12,7 +12,7 @@ export function jsonError(status: number, error: string, details?: unknown) {
  * content type (which a cross-site form cannot send without a CORS preflight)
  * and, when the browser sends an Origin header, require it to match.
  */
-function sameOrigin(req: NextRequest): boolean {
+export function sameOrigin(req: NextRequest): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return true;
   try {

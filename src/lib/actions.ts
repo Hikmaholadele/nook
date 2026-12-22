@@ -1,3 +1,5 @@
+import { attachmentIds } from "./attachments/refs";
+import { removeUnusedAttachments } from "./attachments/store";
 import { cardKey, extractCards } from "./cards/extract";
 import type { NookDB } from "./local/db";
 import { live, remove, save, update } from "./local/repo";
@@ -172,10 +174,12 @@ export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
 /**
  * Empties the trash. Deletes must stay as tombstones so they sync, so this
  * clears the notes' text; trash views hide notes that are deleted and empty.
+ * Images that only those notes used go too.
  */
 export async function emptyTrash(db: NookDB): Promise<number> {
   const trashed = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
   if (trashed.length) await save(db, "notes", trashed.map((n) => ({ ...n, title: "", content: "" })));
+  await removeUnusedAttachments(db, { skipGrace: new Set(trashed.flatMap((n) => attachmentIds(n.content))) });
   return trashed.length;
 }
 

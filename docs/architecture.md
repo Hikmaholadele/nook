@@ -29,6 +29,7 @@ All synced records share bookkeeping fields: a client-generated UUID `id`, `crea
 | `cards` | Flashcards plus their scheduling state | `deckId` → deck, `noteId` → source note |
 | `reviewLogs` | One row per answer, append-only | `cardId` → card |
 | `bookmarks` | Saved links | `notebookId` → notebook |
+| `attachments` | Image details (name, type, size, dimensions) | referred to from Markdown as `attachment:<id>` |
 
 Cloze cards are stored as ordinary front/back cards: `src/lib/cards/cloze.ts` expands `{{cN::answer}}` text into one card per cloze number when the cards are created, so review, search, sync and backup need no special cases. Editing one generated card does not change its siblings.
 
@@ -64,6 +65,16 @@ Sync runs at startup, 1.5 s after local edits, when the browser comes back onlin
 
 The protocol is covered by integration tests that run two simulated browsers (fake IndexedDB) against the real server logic on PGlite: offline edits, concurrent edits, newer-unsent edits, deletes, idempotency and paging.
 
+## Images
+
+An image has two parts: an `attachments` record, which syncs like any other, and its bytes, which never change once stored under an id. Keeping the bytes out of `/api/sync` keeps pulls small and within the request and response limits of serverless hosts.
+
+- **Adding** (`src/lib/attachments/image.ts`): the format is detected from the file's first bytes, never its name. SVG is refused because it can carry scripts. Images over 1 MB or 2,000 pixels are scaled down and re-encoded in the browser; GIFs are kept as they are so animations survive.
+- **On the device**: bytes live in the IndexedDB table `files`, written in the same transaction as the record, with an `uploaded` flag. Notes refer to an image with ordinary Markdown, `![alt](attachment:<id>)`, and the preview shows it from the local copy.
+- **Transfer** (`src/lib/attachments/transfer.ts`): after each record sync the device uploads files the server lacks (`PUT /api/attachments/<id>`) and downloads files it lacks (`GET`). A record can reach another device before its file; the preview says so and the next sync fetches it. A refused upload (storage full, for example) stays queued and is reported in Settings without holding up notes.
+- **On the server** (`src/server/attachments.ts`): bytes are stored in the Postgres table `attachment_files`, keyed by account and id, so no extra storage service is needed. Uploads take the same per-user lock as sync to enforce the 50 MB account limit.
+- **Deleting**: images are removed when no note (including trash) or card refers to them, either when the trash is emptied or from Settings. Outside the notes being emptied, images younger than a day are kept, because the edit that uses them may not have synced yet. The record's tombstone frees the file on the server and on other devices, and stops a late upload from bringing it back.
+
 ## Offline strategy
 
 - All `/app/*` screens are prerendered as static shells and render their content from IndexedDB in the browser.
@@ -98,6 +109,7 @@ The protocol is covered by integration tests that run two simulated browsers (fa
 - Sessions are HS256-signed JWTs in an HTTP-only, `SameSite=Lax`, `Secure` (in production) cookie. Each user has a session version; "Sign out of all devices" bumps it and invalidates every existing session.
 - Sign-in and registration are rate limited with fixed-window counters stored in Postgres (table `auth_rate_limits`), so limits hold across serverless instances: 10 sign-in attempts per account and 50 per client address every 15 minutes, and 10 new accounts per address per hour. A successful sign-in resets the account's counter. Refused requests get `429` with a `Retry-After` header.
 - State-changing endpoints require a JSON content type and a same-origin `Origin` header.
+- Uploaded images are only served to the account that owns them, with the type detected from their content, `nosniff`, and a sandboxing `Content-Security-Policy`.
 - Note Markdown is rendered without raw HTML, and external links open with `rel="noopener noreferrer nofollow"`. Bookmarks only link out for `http(s)` URLs.
 - Standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.ts`.
 

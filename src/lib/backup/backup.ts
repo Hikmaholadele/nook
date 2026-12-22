@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { z } from "zod";
+import { EXPORT_FOLDER, exportFileNames, linkExportedImages, type ExportImage } from "../attachments/store";
 import type { NookDB } from "../local/db";
 import { save } from "../local/repo";
 import { incomingWins } from "../sync/merge";
@@ -15,6 +16,8 @@ export interface Backup {
   version: number;
   exportedAt: string;
   data: { [K in CollectionName]: AnyRecord[] };
+  /** Image bytes as base64, by attachment id. */
+  files?: Record<string, string>;
 }
 
 const backupSchema = z.object({
@@ -26,13 +29,29 @@ const backupSchema = z.object({
       Object.entries(collectionSchemas).map(([k, s]) => [k, z.array(s).default([])]),
     ) as { [K in CollectionName]: z.ZodDefault<z.ZodArray<(typeof collectionSchemas)[K]>> },
   ),
+  files: z.record(z.string(), z.base64()).optional(),
 });
 
-/** Everything in the local database, including soft-deleted records. */
+/** Everything in the local database, including images and soft-deleted records. */
 export async function createBackup(db: NookDB, now = new Date()): Promise<Backup> {
   const data = {} as Backup["data"];
   for (const name of COLLECTIONS) data[name] = await db.coll(name).toArray();
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now.toISOString(), data };
+  const files: Record<string, string> = {};
+  await db.files.each((f) => {
+    files[f.id] = toBase64(new Uint8Array(f.data));
+  });
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now.toISOString(), data, files };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  // In chunks: a spread of a whole image would overflow the call stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function fromBase64(text: string): ArrayBuffer {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
 }
 
 export class BackupError extends Error {}
@@ -82,7 +101,16 @@ export async function restoreBackup(db: NookDB, backup: Backup): Promise<Restore
     });
     if (toSave.length > 0) await save(db, name, toSave as never);
   }
+  await restoreFiles(db, backup.files ?? {});
   return summary;
+}
+
+/** Adds the images this device lacks, for attachments that exist after the merge. */
+async function restoreFiles(db: NookDB, files: Record<string, string>): Promise<void> {
+  const ids = Object.keys(files);
+  const [records, held] = await Promise.all([db.attachments.bulkGet(ids), db.files.bulkGet(ids)]);
+  const missing = ids.filter((_, i) => records[i]?.deletedAt === null && !held[i]);
+  await db.files.bulkPut(missing.map((id) => ({ id, data: fromBase64(files[id]), uploaded: 0 as const })));
 }
 
 /** Folder path for a notebook, following parents ("Work/Projects"). */
@@ -101,15 +129,19 @@ export function notebookPath(id: string | null, notebooks: Map<string, Notebook>
 /**
  * Exports live notes as Markdown files in a zip, one folder per notebook,
  * with tags and dates as YAML front matter so other tools can read them.
+ * Images go into a top-level "attachments" folder, linked by relative path.
  */
 export function notesToMarkdownZip(
   notes: Note[],
   notebooks: Notebook[],
   tagsByNote: Map<string, string[]>,
+  images: Map<string, ExportImage> = new Map(),
 ): Uint8Array {
   const byId = new Map(notebooks.filter((n) => n.deletedAt === null).map((n) => [n.id, n]));
   const files: Record<string, Uint8Array> = {};
   const used = new Set<string>();
+  const imageNames = exportFileNames(images);
+  for (const [id, image] of images) files[`${EXPORT_FOLDER}/${imageNames.get(id)}`] = image.data;
 
   for (const note of notes) {
     if (note.deletedAt !== null) continue;
@@ -131,7 +163,7 @@ export function notesToMarkdownZip(
       "---",
       "",
     ].join("\n");
-    files[name] = strToU8(front + note.content);
+    files[name] = strToU8(front + linkExportedImages(note.content, imageNames, folder.length));
   }
 
   return zipSync(files, { level: 6 });

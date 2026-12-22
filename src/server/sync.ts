@@ -3,6 +3,7 @@ import { and, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { COLLECTIONS, type CollectionName } from "@/lib/model";
 import type { ChangeSet, SyncRequest, SyncResponse } from "@/lib/sync/schemas";
+import { deleteFiles } from "./attachments";
 import { getDb, type Database } from "./db/client";
 import { syncedTables } from "./db/schema";
 
@@ -49,6 +50,10 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
       const table = syncedTables[name] as unknown as PgTable & Record<string, never>;
       const won = await pushCollection(tx as unknown as Database, table, userId, incoming);
       applied.set(name, won);
+      if (name === "attachments") {
+        const deleted = (req.changes.attachments ?? []).filter((r) => r.deletedAt !== null && won.has(r.id));
+        await deleteFiles(tx as unknown as Database, userId, deleted.map((r) => r.id));
+      }
 
       const lost = incoming.map((r) => r.id).filter((id) => !won.has(id));
       const records: Record<string, unknown>[] = [];

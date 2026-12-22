@@ -4,7 +4,9 @@ import Link from "next/link";
 import { memo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { attachmentIdFromUrl } from "@/lib/attachments/refs";
 import { rehypeTaskLines } from "@/lib/markdown/tasks";
+import { AttachmentImage } from "./attachment-image";
 
 const WIKI_PREFIX = "#wiki:";
 const REMARK_PLUGINS = [remarkGfm];
@@ -46,8 +48,16 @@ export const Markdown = memo(function Markdown({
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
-        urlTransform={(url) => (url.startsWith(WIKI_PREFIX) ? url : defaultUrlTransform(url))}
+        urlTransform={(url, key) =>
+          url.startsWith(WIKI_PREFIX) || (key === "src" && attachmentIdFromUrl(url)) ? url : defaultUrlTransform(url)
+        }
         components={{
+          img({ src, alt, title }) {
+            const id = typeof src === "string" ? attachmentIdFromUrl(src) : null;
+            if (id) return <AttachmentImage id={id} alt={alt ?? ""} />;
+            // eslint-disable-next-line @next/next/no-img-element -- images from any site a note links to
+            return <img src={src} alt={alt ?? ""} title={title} />;
+          },
           input(props) {
             // GFM task checkboxes are the only inputs Markdown produces.
             const line = Number((props as Record<string, unknown>)["data-line"]);

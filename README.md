@@ -14,6 +14,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 
 - **Accounts**: email and password registration, secure HTTP-only session cookies, sign out on all devices.
 - **Markdown notes**: write, split or preview modes; toolbar and shortcuts; GitHub-flavoured Markdown (tables, task lists you can tick straight from the preview); list continuation; autosave.
+- **Images**: add them from the toolbar, by pasting or by dropping; they work offline, sync between devices and come along in backups and exports.
 - **Organisation**: nested notebooks (folders) you can reorder and nest by drag and drop or from the keyboard, notes you can drag into a notebook, coloured tags, pinning, archive, trash with undo.
 - **Linked notes**: `[[Note title]]` links between notes, with a "Linked from" backlinks list.
 - **Full-text search**: across notes, saved links and cards, with prefix matching, typo tolerance, highlighted snippets and notebook, tag and type filters. A command palette (Ctrl/⌘+K) searches from anywhere.
@@ -80,11 +81,13 @@ src/
     cards/             Flashcard extraction from notes
     backup/            Backup, restore and Markdown export
     import/            Markdown import (files, folders, zips)
+    attachments/       Images: formats, on-device storage, upload and download
     actions.ts         Domain operations used by the UI
   server/
     db/                Drizzle schema and connection
     auth/              Sessions and accounts
     sync.ts            Server side of sync
+    attachments.ts     Server side of image storage
 drizzle/               SQL migrations
 public/                PWA manifest, icons, service worker
 docs/                  Architecture and deployment guides

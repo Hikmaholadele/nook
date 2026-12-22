@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "../attachments/image";
 import type { CollectionName } from "../model";
 
 /**
@@ -102,6 +103,17 @@ export const bookmarkSchema = z.object({
   read: z.boolean(),
 });
 
+const pixels = z.number().int().positive().max(100_000);
+
+export const attachmentSchema = z.object({
+  ...syncFields,
+  name: z.string().max(200),
+  type: z.enum(IMAGE_TYPES),
+  size: z.number().int().nonnegative().max(MAX_IMAGE_BYTES),
+  width: pixels,
+  height: pixels,
+});
+
 export const collectionSchemas = {
   notebooks: notebookSchema,
   notes: noteSchema,
@@ -111,6 +123,7 @@ export const collectionSchemas = {
   cards: cardSchema,
   reviewLogs: reviewLogSchema,
   bookmarks: bookmarkSchema,
+  attachments: attachmentSchema,
 } satisfies Record<CollectionName, z.ZodType>;
 
 /** Most records a client may push in one request, across all collections. */
