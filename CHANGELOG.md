@@ -28,6 +28,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Settings buttons are named for what they do, so screen readers no longer hear two identical "Download" buttons: "Download full backup (JSON)", "Download notes as Markdown (zip)" and "Choose file to restore from backup" (the visible labels are unchanged).
 - The sync status button in the sidebar is announced once instead of twice.
 - The All / To read / Read filter on the Saved page is a group of toggle buttons that report which one is on, instead of tabs without tab panels.
+- Text typed just before pinning, moving or deleting a note could be lost, or the pin, move or delete undone, when it happened in the same instant as an autosave or a sync. Both changes are now kept.
 - Dialogs are now named by their title, so screen readers announce which dialog opened.
 - Deck study options form: each invalid field now shows its own message under it, is marked invalid for assistive technology (with the message and the "leave blank" hint linked as its description), and receives focus after a failed save. Previously one combined message appeared at the bottom of the form.
 - Task list checkboxes in the note preview are named after their task text, so screen readers announce which item a checkbox ticks instead of a generic "Mark task as done" for every item.
