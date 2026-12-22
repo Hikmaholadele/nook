@@ -45,17 +45,23 @@ export async function save<K extends CollectionName>(
   return saved;
 }
 
-/** Applies a partial update to an existing record. */
+/**
+ * Applies a partial update to an existing record. Reading and writing share a
+ * transaction, so a change made elsewhere at the same moment (a pin during an
+ * autosave, or an incoming sync) is not overwritten with the older copy.
+ */
 export async function update<K extends CollectionName>(
   db: NookDB,
   collection: K,
   id: string,
   changes: Partial<Collections[K]>,
 ): Promise<Collections[K] | undefined> {
-  const current = await db.coll(collection).get(id);
-  if (!current) return undefined;
-  const [saved] = await save(db, collection, { ...current, ...changes, id });
-  return saved;
+  return db.transaction("rw", db.coll(collection), db.outbox, async () => {
+    const current = await db.coll(collection).get(id);
+    if (!current) return undefined;
+    const [saved] = await save(db, collection, { ...current, ...changes, id });
+    return saved;
+  });
 }
 
 /** Soft-deletes records so the deletion can sync to other devices. */
@@ -64,16 +70,18 @@ export async function remove<K extends CollectionName>(
   collection: K,
   ids: string[],
 ): Promise<void> {
-  const current = (await db.coll(collection).bulkGet(ids)).filter(
-    (r): r is Collections[K] => r !== undefined && r.deletedAt === null,
-  );
-  if (current.length === 0) return;
-  const now = Date.now();
-  await save(
-    db,
-    collection,
-    current.map((r) => ({ ...r, deletedAt: now })),
-  );
+  await db.transaction("rw", db.coll(collection), db.outbox, async () => {
+    const current = (await db.coll(collection).bulkGet(ids)).filter(
+      (r): r is Collections[K] => r !== undefined && r.deletedAt === null,
+    );
+    if (current.length === 0) return;
+    const now = Date.now();
+    await save(
+      db,
+      collection,
+      current.map((r) => ({ ...r, deletedAt: now })),
+    );
+  });
 }
 
 /** All non-deleted records of a collection. */
