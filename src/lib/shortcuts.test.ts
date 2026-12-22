@@ -9,6 +9,7 @@ import {
   matchesShortcut,
   notebookShortcut,
   reviewShortcut,
+  selectionShortcut,
   shortcutGroups,
   shortcutLabel,
   type KeyCombo,
@@ -102,6 +103,13 @@ describe("handlers resolve every listed shortcut", () => {
     }
   });
 
+  it("note selection shortcuts", () => {
+    for (const [id, action] of [["selection.all", "all"], ["selection.done", "done"]] as const) {
+      for (const combo of SHORTCUTS[id].combos) for (const e of eventsFor(combo)) expect(selectionShortcut(e)).toBe(action);
+    }
+    expect(selectionShortcut(press("a"))).toBeNull();
+  });
+
   it("review shortcuts before the answer shows", () => {
     for (const combo of SHORTCUTS["review.reveal"].combos) {
       expect(reviewShortcut(press(combo.key), false)).toEqual({ type: "reveal" });
@@ -133,7 +141,7 @@ describe("handlers resolve every listed shortcut", () => {
 describe("shortcut reference", () => {
   it("groups every shortcut exactly once, in display order", () => {
     const groups = shortcutGroups();
-    expect(groups.map((g) => g.scope)).toEqual(["global", "editor", "notebooks", "review", "forms"]);
+    expect(groups.map((g) => g.scope)).toEqual(["global", "editor", "notebooks", "selection", "review", "forms"]);
     const listed = groups.flatMap((g) => g.items.map((i) => i.id));
     expect(listed.sort()).toEqual([...ids].sort());
     for (const g of groups) expect(g.items.length).toBeGreaterThan(0);

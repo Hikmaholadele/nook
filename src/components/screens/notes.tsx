@@ -2,12 +2,14 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, Filter, Pin, Plus, Trash2 } from "lucide-react";
+import { Check, FileText, Filter, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
 import { useDb } from "@/components/app-provider";
+import { BulkBar } from "@/components/notes/bulk-bar";
 import { startDrag } from "@/components/notes/drag";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { NotesSidebar, type NotesFilter } from "@/components/notes/notes-sidebar";
 import { useNotesData } from "@/components/notes/use-notes-data";
+import { useSelection } from "@/components/notes/use-selection";
 import { useMacKeys } from "@/components/shortcut-sheet";
 import { useToast } from "@/components/toast";
 import { Button, EmptyState, IconButton, Modal, Spinner, TagDot, cn } from "@/components/ui";
@@ -44,6 +46,7 @@ function NotesWorkspace() {
   const selectedId = params.get("id");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const creating = useRef(false);
+  const selectButton = useRef<HTMLButtonElement>(null);
 
   function navigate(next: { filter?: NotesFilter; id?: string | null }) {
     const f = next.filter ?? filter;
@@ -105,6 +108,18 @@ function NotesWorkspace() {
     return c;
   }, [data]);
 
+  const selection = useSelection(
+    `${filter.view}/${filter.notebookId ?? ""}/${filter.tagId ?? ""}`,
+    visible.map((n) => n.id),
+  );
+  const picked = visible.filter((n) => selection.has(n.id));
+
+  function stopSelecting() {
+    selection.stop();
+    // The control just used is about to go away; keep keyboard users in the list.
+    selectButton.current?.focus();
+  }
+
   const selected: Note | undefined = data.notes.find((n) => n.id === selectedId && !isPurged(n));
 
   let heading = "All notes";
@@ -134,6 +149,7 @@ function NotesWorkspace() {
           selected && "hidden lg:flex",
         )}
         aria-label="Notes"
+        onKeyDown={(e) => selection.keyDown(e, stopSelecting)}
       >
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <IconButton label="Notebooks and tags" className="xl:hidden" onClick={() => setFiltersOpen(true)}>
@@ -141,6 +157,24 @@ function NotesWorkspace() {
           </IconButton>
           <h1 className="min-w-0 flex-1 truncate font-semibold">{heading}</h1>
           <span className="text-xs text-muted">{visible.length}</span>
+          <button
+            ref={selectButton}
+            type="button"
+            aria-label="Select notes"
+            aria-pressed={selection.active}
+            aria-disabled={visible.length === 0 && !selection.active}
+            title={selection.active ? "Stop selecting" : "Select notes"}
+            onClick={() => {
+              if (selection.active) selection.stop();
+              else if (visible.length > 0) selection.start();
+            }}
+            className={cn(
+              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+              selection.active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg aria-disabled:opacity-40",
+            )}
+          >
+            <ListChecks size={17} />
+          </button>
           {filter.view === "trash" ? (
             visible.length > 0 && (
               <Button
@@ -184,18 +218,38 @@ function NotesWorkspace() {
             <ul className="divide-y divide-border">
               {visible.map((n) => {
                 const tagIds = data.tagsByNote.get(n.id) ?? [];
+                const isPicked = selection.has(n.id);
                 return (
                   <li key={n.id}>
                     <button
                       type="button"
                       draggable={filter.view !== "trash"}
-                      onDragStart={(e) => startDrag(e, "note", n.id)}
-                      onClick={() => navigate({ id: n.id })}
+                      onDragStart={(e) => startDrag(e, "note", ...(isPicked ? picked.map((p) => p.id) : [n.id]))}
+                      onClick={(e) => {
+                        if (!selection.click(e, n.id, selectedId)) navigate({ id: n.id });
+                      }}
+                      {...(selection.active && {
+                        role: "checkbox",
+                        "aria-checked": isPicked,
+                        "aria-label": displayTitle(n.title, n.content),
+                      })}
                       className={cn(
-                        "block w-full px-4 py-3 text-left transition-colors",
-                        n.id === selectedId ? "bg-accent-soft" : "hover:bg-surface-2",
+                        "relative block w-full py-3 pr-4 text-left transition-colors",
+                        selection.active ? "select-none pl-11" : "pl-4",
+                        (selection.active ? isPicked : n.id === selectedId) ? "bg-accent-soft" : "hover:bg-surface-2",
                       )}
                     >
+                      {selection.active && (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute left-4 top-3.5 flex h-4 w-4 items-center justify-center rounded border",
+                            isPicked ? "border-accent bg-accent text-accent-fg" : "border-muted",
+                          )}
+                        >
+                          {isPicked && <Check size={12} strokeWidth={3} />}
+                        </span>
+                      )}
                       <div className="flex items-center gap-1.5">
                         {n.pinned && <Pin size={12} className="shrink-0 text-accent" />}
                         <p className="truncate text-sm font-medium">{displayTitle(n.title, n.content)}</p>
@@ -225,6 +279,20 @@ function NotesWorkspace() {
             </ul>
           )}
         </div>
+        {selection.active && (
+          <BulkBar
+            notes={picked}
+            total={visible.length}
+            data={data}
+            inTrash={filter.view === "trash"}
+            onSelectAll={selection.all}
+            onSelectNone={selection.none}
+            onTrash={(ids) => {
+              if (selectedId && ids.includes(selectedId)) navigate({ id: null });
+            }}
+            onDone={stopSelecting}
+          />
+        )}
       </section>
 
       <section className={cn("min-h-0 min-w-0 flex-1 flex-col", selected ? "flex" : "hidden lg:flex")} aria-label="Editor">

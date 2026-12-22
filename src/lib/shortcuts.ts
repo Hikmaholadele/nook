@@ -18,7 +18,7 @@ export interface KeyCombo {
   alt?: boolean;
 }
 
-export type ShortcutScope = "global" | "editor" | "notebooks" | "review" | "forms";
+export type ShortcutScope = "global" | "editor" | "notebooks" | "selection" | "review" | "forms";
 
 export interface Shortcut {
   scope: ShortcutScope;
@@ -30,6 +30,7 @@ export const SCOPE_LABELS: Record<ShortcutScope, string> = {
   global: "Anywhere",
   editor: "Note editor",
   notebooks: "Notebook list",
+  selection: "Selecting notes",
   review: "Review session",
   forms: "Quick capture and card editor",
 };
@@ -84,6 +85,16 @@ export const SHORTCUTS = {
     scope: "notebooks",
     description: "Move it out of its parent notebook",
     combos: [{ key: "ArrowLeft", alt: true }],
+  },
+  "selection.all": {
+    scope: "selection",
+    description: "Select every note in the list",
+    combos: [{ key: "a", mod: true }],
+  },
+  "selection.done": {
+    scope: "selection",
+    description: "Stop selecting",
+    combos: [{ key: "Escape" }],
   },
   "review.reveal": {
     scope: "review",
@@ -178,6 +189,13 @@ export function notebookShortcut(e: KeyLike): KeyMove | null {
   return null;
 }
 
+/** Shortcuts in the notes list while notes are being selected. */
+export function selectionShortcut(e: KeyLike): "all" | "done" | null {
+  if (matchesShortcut("selection.all", e)) return "all";
+  if (matchesShortcut("selection.done", e)) return "done";
+  return null;
+}
+
 export type ReviewAction = { type: "reveal" } | { type: "rate"; rating: Rating } | { type: "undo" };
 
 const RATING_SHORTCUTS: readonly [ShortcutId, Rating][] = [
@@ -217,6 +235,7 @@ const KEY_NAMES: Record<string, string> = {
   " ": "Space",
   Enter: "Enter",
   Tab: "Tab",
+  Escape: "Esc",
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",
@@ -246,7 +265,7 @@ export interface ShortcutGroup {
 
 /** Every shortcut grouped by where it works, in display order. */
 export function shortcutGroups(): ShortcutGroup[] {
-  const order: ShortcutScope[] = ["global", "editor", "notebooks", "review", "forms"];
+  const order: ShortcutScope[] = ["global", "editor", "notebooks", "selection", "review", "forms"];
   const entries = Object.entries(SHORTCUTS) as [ShortcutId, Shortcut][];
   return order.map((scope) => ({
     scope,

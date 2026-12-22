@@ -20,17 +20,17 @@ export function dragKind(types: readonly string[] | DOMStringList): DragKind | n
 }
 
 /**
- * Starts dragging an item. Only the private type is set (no plain text), so
+ * Starts dragging one or more items. Only the private type is set (no plain text), so
  * dropping onto a text field such as the note editor inserts nothing.
  */
-export function startDrag(e: DragEvent, kind: DragKind, id: string): void {
-  e.dataTransfer.setData(kind === "note" ? NOTE_DRAG_TYPE : NOTEBOOK_DRAG_TYPE, id);
+export function startDrag(e: DragEvent, kind: DragKind, ...ids: string[]): void {
+  e.dataTransfer.setData(kind === "note" ? NOTE_DRAG_TYPE : NOTEBOOK_DRAG_TYPE, ids.join(","));
   e.dataTransfer.effectAllowed = "move";
 }
 
-/** The dragged item's id on drop. */
-export function droppedId(e: DragEvent, kind: DragKind): string {
-  return e.dataTransfer.getData(kind === "note" ? NOTE_DRAG_TYPE : NOTEBOOK_DRAG_TYPE);
+/** The dragged items' ids on drop. Several notes can be dragged at once; notebooks go one at a time. */
+export function droppedIds(e: DragEvent, kind: DragKind): string[] {
+  return e.dataTransfer.getData(kind === "note" ? NOTE_DRAG_TYPE : NOTEBOOK_DRAG_TYPE).split(",").filter(Boolean);
 }
 
 /** Whether the pointer has left `e.currentTarget` (and not just moved onto a child). */
