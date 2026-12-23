@@ -67,7 +67,7 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
       onClick={() => void sync.syncNow()}
       title={sync.error ?? "Sync now"}
       className={cn(
-        "flex items-center gap-2 rounded-lg text-xs text-muted hover:text-fg",
+        "flex items-center gap-2 rounded-lg text-xs text-muted hover:text-fg [&>svg]:shrink-0",
         compact ? "p-2" : "w-full px-3 py-2 text-left",
       )}
     >
