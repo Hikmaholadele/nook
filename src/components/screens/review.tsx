@@ -87,6 +87,9 @@ function ReviewSession() {
       const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current, Date.now(), config);
       setHistory((h) => [...h.slice(-19), { before, logId }]);
       setAnswered((n) => n + 1);
+      // The last card left can come straight back; ask it again, answer hidden.
+      setRevealedId(null);
+      shownAt.current = performance.now();
       setBusy(false);
     },
     [current, revealed, busy, db, config],
