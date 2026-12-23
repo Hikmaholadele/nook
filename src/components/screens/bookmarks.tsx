@@ -45,10 +45,11 @@ function Bookmarks() {
   const paramId = params.get("id");
   const [handledParam, setHandledParam] = useState<string | null>(null);
   const paramKey = paramNew === "1" ? "new" : paramId;
-  if (paramKey && paramKey !== handledParam && bookmarks) {
+  if (paramKey !== handledParam && bookmarks) {
+    // Cleared once the URL moves on, so the same link works again next time.
     setHandledParam(paramKey);
     if (paramKey === "new") setEditing("new");
-    else {
+    else if (paramKey) {
       const target = bookmarks.find((b) => b.id === paramId);
       if (target) setEditing(target);
     }

@@ -56,6 +56,17 @@ function ReviewSession() {
     [currentId],
   );
 
+  // Leaving the page only hides it, so start afresh on the next visit: no
+  // progress, undo or revealed answer carried over from this session.
+  useEffect(
+    () => () => {
+      setRevealedId(null);
+      setAnswered(0);
+      setHistory([]);
+    },
+    [deckId],
+  );
+
   useEffect(() => {
     shownAt.current = performance.now();
   }, [currentId]);

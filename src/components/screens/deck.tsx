@@ -50,7 +50,7 @@ function DeckView() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CardRecord | "new" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [openedFromParam, setOpenedFromParam] = useState(false);
+  const [handledCard, setHandledCard] = useState<string | null>(null);
 
   const deckCards = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -60,12 +60,12 @@ function DeckView() {
       .sort((a, b) => b.createdAt - a.createdAt);
   }, [cards, deckId, query]);
 
-  if (cardParam && !openedFromParam && loaded) {
+  // ?card= opens a card. This screen outlives a visit, so each new link counts,
+  // and so does the same one again once the URL has moved on.
+  if (cardParam !== handledCard && loaded) {
     const target = cards.find((c) => c.id === cardParam);
-    if (target) {
-      setOpenedFromParam(true);
-      setEditing(target);
-    }
+    if (target || !cardParam) setHandledCard(cardParam);
+    if (target) setEditing(target);
   }
 
   if (!loaded) {
@@ -81,6 +81,11 @@ function DeckView() {
         It may have been deleted on another device.
       </EmptyState>
     );
+  }
+
+  function closeCard() {
+    setEditing(null);
+    if (cardParam && deckId) router.replace(`/app/study/deck?id=${deckId}`);
   }
 
   function dueLabel(c: CardRecord) {
@@ -162,30 +167,27 @@ function DeckView() {
 
       <CardDialog
         card={editing}
-        onClose={() => {
-          setEditing(null);
-          if (cardParam) router.replace(`/app/study/deck?id=${deck.id}`);
-        }}
+        onClose={closeCard}
         onSave={async (cards, again) => {
           if (editing === "new") {
             await createCards(db, deck.id, cards);
             notify(cards.length === 1 ? "Card added." : `${cards.length} cards added.`);
-            if (!again) setEditing(null);
+            if (!again) closeCard();
           } else if (editing) {
             const [{ front, back }] = cards;
             await update(db, "cards", editing.id, { front, back });
-            setEditing(null);
+            closeCard();
           }
         }}
         onReset={async (c) => {
           await resetCard(db, c);
           notify("Card reset to new.");
-          setEditing(null);
+          closeCard();
         }}
         onDelete={async (c) => {
           await remove(db, "cards", [c.id]);
           notify("Card deleted.");
-          setEditing(null);
+          closeCard();
         }}
       />
 

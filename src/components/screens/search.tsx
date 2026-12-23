@@ -43,15 +43,29 @@ function SearchView() {
   const router = useRouter();
   const { index, version, ready } = useSearch();
   const data = useNotesData();
-  const [query, setQuery] = useState(params.get("q") ?? "");
+  const urlQuery = params.get("q") ?? "";
+  const [query, setQuery] = useState(urlQuery);
+  /** The last query seen in the URL, and the last one put there from the box. */
+  const [seen, setSeen] = useState(urlQuery);
+  const [written, setWritten] = useState(urlQuery);
   const [kind, setKind] = useState<SearchKind | "all">("all");
   const [notebookId, setNotebookId] = useState("");
   const [tag, setTag] = useState("");
+
+  // Follow a link to another search, also when this screen is already open.
+  if (urlQuery !== seen) {
+    setSeen(urlQuery);
+    if (urlQuery !== written) {
+      setWritten(urlQuery);
+      setQuery(urlQuery);
+    }
+  }
 
   // Keep the URL shareable without adding history entries on every keystroke.
   useEffect(() => {
     const t = setTimeout(() => {
       const q = query.trim();
+      setWritten(q);
       router.replace(q ? `/app/search?q=${encodeURIComponent(q)}` : "/app/search", { scroll: false });
     }, 300);
     return () => clearTimeout(t);

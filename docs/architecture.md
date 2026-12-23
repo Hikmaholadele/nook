@@ -95,6 +95,10 @@ An image has two parts: an `attachments` record, which syncs like any other, and
 - The signed-in user is cached in `localStorage`, so the app opens offline; the server remains the authority whenever it is reachable.
 - Each account has its own IndexedDB database (`nook-<userId>`). Signing out deletes the device copy after a final sync, and warns first if changes have not uploaded.
 
+## Screens keep their state
+
+With Cache Components on, Next.js hides a screen when you leave it instead of unmounting it, and shows the same instance, state included, on return. The URL's query does not create a new instance either. So a screen that reads `?id=` or `?new=1` must notice when the value changes rather than only read it once, and state that belongs to one visit (a review session) is reset in an effect's cleanup, which runs when the screen is hidden. `src/components/screens/revisit.dom.test.tsx` visits each such screen twice.
+
 ## Search
 
 `src/lib/search/index.ts` wraps MiniSearch. The index is built in memory from the local database and kept in step incrementally (only changed documents are re-indexed). Titles are boosted over body text, queries match by prefix and tolerate typos in words longer than four letters, and all words must match before falling back to any-word matching. Filters by type, notebook and tag are applied on indexed metadata. Because the index is local, search works offline and never sends note contents to the server.
