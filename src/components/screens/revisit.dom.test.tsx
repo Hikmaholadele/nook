@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { Activity, act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { createCards, createDeck, saveBookmark } from "@/lib/actions";
+import { NookDB } from "@/lib/local/db";
+import { SearchIndex } from "@/lib/search/index";
+import { DEFAULT_LIMITS } from "@/lib/srs/queue";
+import { BookmarksScreen } from "./bookmarks";
+import { DeckScreen } from "./deck";
+import { ReviewScreen } from "./review";
+import { SearchScreen } from "./search";
+
+/**
+ * Next.js hides a screen when you leave it and shows the same one, state
+ * included, when you come back. These tests visit each screen twice.
+ */
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+let db: NookDB;
+let params = new URLSearchParams();
+let container: HTMLDivElement;
+let root: Root;
+const router = { replace: (href: string) => void (params = new URL(href, "http://nook.test").searchParams), push: vi.fn() };
+const settings = { limits: DEFAULT_LIMITS };
+const search = { index: new SearchIndex(), version: 0, ready: true };
+vi.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => params }));
+vi.mock("@/components/app-provider", () => ({ useDb: () => db, useApp: () => ({ db, settings }) }));
+vi.mock("@/components/search-provider", () => ({ useSearch: () => search }));
+vi.mock("@/components/toast", () => ({ useToast: () => () => {} }));
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+beforeEach(() => {
+  db = new NookDB(`revisit-${Math.random()}`);
+  params = new URLSearchParams();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+function show(screen: ReactNode, query = "") {
+  params = new URLSearchParams(query);
+  act(() => root.render(<Activity mode="visible">{screen}</Activity>));
+}
+
+function leave(screen: ReactNode) {
+  params = new URLSearchParams();
+  act(() => root.render(<Activity mode="hidden">{screen}</Activity>));
+}
+
+async function until(check: () => boolean) {
+  await vi.waitFor(async () => {
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    if (!check()) throw new Error(`Still waiting. On screen: ${container.textContent}`);
+  });
+}
+
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim().startsWith(name))!;
+const click = (name: string) => act(() => button(name).click());
+const field = () => container.querySelector<HTMLTextAreaElement | HTMLInputElement>("dialog[open] textarea, dialog[open] input");
+
+it("starts each review session afresh", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  click("Show answer");
+  click("Easy");
+  await until(() => container.textContent!.includes("You reviewed 1 card."));
+
+  leave(<ReviewScreen />);
+  await createCards(db, deck.id, [{ front: "Q2", back: "A2" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q2"));
+  expect(container.querySelector("[role=progressbar]")!.getAttribute("aria-valuenow")).toBe("0");
+  expect(button("Undo").disabled).toBe(true);
+});
+
+it("hides an answer that was showing when the review was left", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  click("Show answer");
+  expect(container.textContent).toContain("A1");
+
+  leave(<ReviewScreen />);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  expect(container.textContent).not.toContain("A1");
+});
+
+it("opens every card linked to, not only the first", async () => {
+  const deck = await createDeck(db, "Animals");
+  const [zebra, walrus] = await createCards(db, deck.id, [
+    { front: "zebra", back: "striped" },
+    { front: "walrus", back: "tusked" },
+  ]);
+  for (const card of [zebra, walrus, walrus]) {
+    show(<DeckScreen />, `card=${card.id}`);
+    await until(() => field()?.value === card.front);
+    click("Close");
+    expect(params.get("id")).toBe(deck.id);
+    show(<DeckScreen />, params.toString());
+    expect(field()).toBeNull();
+  }
+});
+
+it("opens the same saved link, and the new link form, more than once", async () => {
+  const saved = await saveBookmark(db, { url: "https://example.com/", title: "Example", description: "", tags: [], notebookId: null });
+  for (const [query, url] of [[`id=${saved.id}`, saved.url], [`id=${saved.id}`, saved.url], ["new=1", ""], ["new=1", ""]]) {
+    show(<BookmarksScreen />, query);
+    await until(() => field()?.value === url);
+    click("Close");
+    show(<BookmarksScreen />);
+    expect(field()).toBeNull();
+  }
+});
+
+it("follows a link to another search, and keeps what is being typed", async () => {
+  const box = () => container.querySelector<HTMLInputElement>("input[type=search]")!;
+  show(<SearchScreen />, "q=zebra");
+  expect(box().value).toBe("zebra");
+  show(<SearchScreen />, "q=walrus");
+  expect(box().value).toBe("walrus");
+
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), value);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  type("otter");
+  await until(() => params.get("q") === "otter");
+  type("otters"); // typed on before the address caught up
+  show(<SearchScreen />, "q=otter");
+  expect(box().value).toBe("otters");
+});
