@@ -1,7 +1,7 @@
 import type { NookDB, OutboxEntry } from "../local/db";
 import { COLLECTIONS, type AnyRecord, type CollectionName, type Note } from "../model";
 import { mergeNote, sameNote } from "./note-merge";
-import type { ChangeSet, SyncRequest, SyncResponse } from "./schemas";
+import { collectionSchemas, type ChangeSet, type SyncRequest, type SyncResponse } from "./schemas";
 
 /** Rough request-body budget; Vercel functions accept up to 4.5 MB. */
 const MAX_BATCH_BYTES = 2_000_000;
@@ -31,12 +31,21 @@ export async function getCursor(db: NookDB): Promise<number> {
   return ((await db.meta.get("cursor"))?.value as number | undefined) ?? 0;
 }
 
-/** Collects queued local changes, staying within the request budget. */
+const encoder = new TextEncoder();
+/** Size on the wire; characters outside ASCII take up to three times their length. */
+const byteSize = (record: AnyRecord) => encoder.encode(JSON.stringify(record)).length;
+
+/**
+ * Collects queued local changes, staying within the request budget. Records
+ * the server would refuse are left in the outbox and reported, because one of
+ * them would otherwise fail the request and hold up everything else.
+ */
 async function collectBatch(db: NookDB): Promise<{
   changes: ChangeSet;
   noteBases: Record<string, number>;
   pushed: AnyRecord[];
   collections: CollectionName[];
+  refused: AnyRecord[];
 }> {
   const entries = await db.outbox.orderBy("key").toArray();
   const changes: Record<string, AnyRecord[]> = {};
@@ -44,6 +53,7 @@ async function collectBatch(db: NookDB): Promise<{
   const sentNotes = new Map<string, number>();
   const pushed: AnyRecord[] = [];
   const collections: CollectionName[] = [];
+  const refused: AnyRecord[] = [];
   let bytes = 0;
   for (const entry of entries) {
     if (pushed.length >= MAX_BATCH_RECORDS) break;
@@ -52,7 +62,11 @@ async function collectBatch(db: NookDB): Promise<{
       await db.outbox.delete(entry.key);
       continue;
     }
-    const size = JSON.stringify(record).length;
+    if (!collectionSchemas[entry.collection].safeParse(record).success) {
+      refused.push(record);
+      continue;
+    }
+    const size = byteSize(record);
     if (pushed.length > 0 && bytes + size > MAX_BATCH_BYTES) break;
     bytes += size;
     (changes[entry.collection] ??= []).push(record);
@@ -64,7 +78,7 @@ async function collectBatch(db: NookDB): Promise<{
     }
   }
   await rememberSent(db, sentNotes);
-  return { changes: changes as ChangeSet, noteBases, pushed, collections };
+  return { changes: changes as ChangeSet, noteBases, pushed, collections, refused };
 }
 
 /** Records which versions of notes are about to be sent, in case the reply never arrives. */
@@ -118,6 +132,8 @@ export interface SyncResult {
   pulled: number;
   /** Titles of the copies made of notes whose edits here and elsewhere could not be merged. */
   conflicts: string[];
+  /** Changed records that are too large for the server and stay on this device. */
+  refused: AnyRecord[];
 }
 
 /**
@@ -135,10 +151,12 @@ export async function syncOnce(db: NookDB, transport: Transport = httpTransport)
   let pushedTotal = 0;
   let pulledTotal = 0;
   const conflicts: string[] = [];
+  let refused: AnyRecord[] = [];
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const cursor = await getCursor(db);
-    const { changes, noteBases, pushed, collections } = await collectBatch(db);
+    const { changes, noteBases, pushed, collections, ...batch } = await collectBatch(db);
+    refused = batch.refused;
     const response = await transport({ cursor, changes, noteBases });
     pushedTotal += pushed.length;
 
@@ -200,5 +218,5 @@ export async function syncOnce(db: NookDB, transport: Transport = httpTransport)
     if (!response.more && pushed.length === 0) break;
   }
 
-  return { pushed: pushedTotal, pulled: pulledTotal, conflicts };
+  return { pushed: pushedTotal, pulled: pulledTotal, conflicts, refused };
 }

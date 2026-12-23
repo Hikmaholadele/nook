@@ -118,6 +118,49 @@ describe("offline-first sync between devices", () => {
   });
 });
 
+describe("changes the server would refuse", () => {
+  it("syncs everything else and reports a note that is too long", async () => {
+    const laptop = device();
+    const phone = device();
+    const [long] = await save(laptop, "notes", { ...newNote("Too long"), content: "x".repeat(1_000_001) });
+    const [fine] = await save(laptop, "notes", newNote("Fine"));
+
+    const result = await syncOnce(laptop, transport);
+    expect(result.refused.map((r) => r.id)).toEqual([long.id]);
+    await syncOnce(phone, transport);
+    expect((await phone.notes.get(fine.id))?.title).toBe("Fine");
+    expect(await phone.notes.get(long.id)).toBeUndefined();
+
+    await update(laptop, "notes", long.id, { content: "short" });
+    expect((await syncOnce(laptop, transport)).refused).toEqual([]);
+    expect(await laptop.outbox.count()).toBe(0);
+    await syncOnce(phone, transport);
+    expect((await phone.notes.get(long.id))?.content).toBe("short");
+  });
+
+  it("accepts text with characters Postgres cannot store", async () => {
+    const laptop = device();
+    const phone = device();
+    const [note] = await save(laptop, "notes", { ...newNote("NUL"), content: "a\0b" });
+    await syncOnce(laptop, transport);
+    expect(await laptop.outbox.count()).toBe(0);
+    await syncOnce(phone, transport);
+    expect((await phone.notes.get(note.id))?.content).toBe("ab");
+  });
+
+  it("measures uploads in bytes, not characters", async () => {
+    const laptop = device();
+    await save(laptop, "notes", Array.from({ length: 4 }, (_, i) => ({ ...newNote(`${i}`), content: "語".repeat(450_000) })));
+    const sizes: number[] = [];
+    await syncOnce(laptop, (body) => {
+      sizes.push(Buffer.byteLength(JSON.stringify(body)));
+      return transport(body);
+    });
+    expect(Math.max(...sizes)).toBeLessThan(2_100_000);
+    expect(await laptop.outbox.count()).toBe(0);
+  });
+});
+
 describe("edits to one note on two devices", () => {
   const pause = () => new Promise((r) => setTimeout(r, 5));
 

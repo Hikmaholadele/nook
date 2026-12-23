@@ -3,7 +3,7 @@ import type { Note, Tag } from "@/lib/model";
 import { syncRequestSchema } from "@/lib/sync/schemas";
 import { EmailTakenError, createUser, verifyCredentials } from "./auth/users";
 import { resetDbForTests } from "./db/client";
-import { PULL_LIMIT, syncForUser } from "./sync";
+import { MAX_RESPONSE_BYTES, PULL_LIMIT, syncForUser } from "./sync";
 
 const note = (over: Partial<Note> = {}): Note => ({
   id: "n1",
@@ -133,6 +133,26 @@ describe("sync", () => {
     }
     expect(calls).toBeGreaterThan(1);
     expect(seen.size).toBe(tags.length + notes.length);
+  });
+
+  it("splits a pull of long notes so no response is too big for the host", async () => {
+    const user = (await createUser({ email: "dave@example.com", name: "Dave", password: "password123" })).id;
+    // Two bytes per character, so sizes counted in characters would be wrong.
+    const long = Array.from({ length: 5 }, (_, i) => note({ id: `long${i}`, content: "é".repeat(600_000) }));
+    const tag: Tag = { id: "t", createdAt: 1, updatedAt: 1, deletedAt: null, name: "last", color: "slate" };
+    for (const n of long) await syncForUser(user, { cursor: 0, changes: { notes: [n] } });
+    await syncForUser(user, { cursor: 0, changes: { tags: [tag] } });
+
+    const seen: string[] = [];
+    let cursor = 0;
+    for (let more = true; more; ) {
+      const res = await syncForUser(user, { cursor, changes: {} });
+      expect(Buffer.byteLength(JSON.stringify(res))).toBeLessThan(MAX_RESPONSE_BYTES + 1_000);
+      for (const r of [...(res.changes.notes ?? []), ...(res.changes.tags ?? [])]) seen.push(r.id);
+      expect(res.cursor).toBeGreaterThan(cursor);
+      ({ cursor, more } = res);
+    }
+    expect(seen).toEqual([...long.map((n) => n.id), "t"]);
   });
 });
 

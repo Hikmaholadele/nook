@@ -10,6 +10,13 @@ import type { CollectionName } from "../model";
 
 const ts = z.number().int().nonnegative().max(8.64e15);
 const id = z.string().min(1).max(100);
+/** Text from the user. Postgres cannot store the NUL character, which pasted or imported text may contain. */
+const text = (max: number, min = 0) =>
+  z
+    .string()
+    .max(max)
+    .transform((s) => s.replaceAll("\0", ""))
+    .refine((s) => s.length >= min);
 
 const syncFields = {
   id,
@@ -20,25 +27,25 @@ const syncFields = {
 
 export const notebookSchema = z.object({
   ...syncFields,
-  name: z.string().max(200),
+  name: text(200),
   parentId: id.nullable(),
-  icon: z.string().max(16).nullable(),
+  icon: text(16).nullable(),
   sortOrder: z.number().finite(),
 });
 
 export const noteSchema = z.object({
   ...syncFields,
   notebookId: id.nullable(),
-  title: z.string().max(500),
-  content: z.string().max(1_000_000),
+  title: text(500),
+  content: text(1_000_000),
   pinned: z.boolean(),
   archived: z.boolean(),
 });
 
 export const tagSchema = z.object({
   ...syncFields,
-  name: z.string().min(1).max(64),
-  color: z.string().max(32),
+  name: text(64, 1),
+  color: text(32),
 });
 
 export const noteTagSchema = z.object({
@@ -55,8 +62,8 @@ const steps = (min: number) =>
 
 export const deckSchema = z.object({
   ...syncFields,
-  name: z.string().max(200),
-  description: z.string().max(5_000),
+  name: text(200),
+  description: text(5_000),
   newPerDay: dailyLimit,
   reviewsPerDay: dailyLimit,
   learningSteps: steps(1),
@@ -69,8 +76,8 @@ export const cardSchema = z.object({
   ...syncFields,
   deckId: id,
   noteId: id.nullable(),
-  front: z.string().max(20_000),
-  back: z.string().max(20_000),
+  front: text(20_000),
+  back: text(20_000),
   suspended: z.boolean(),
   state: cardState,
   due: ts,
@@ -95,11 +102,11 @@ export const reviewLogSchema = z.object({
 
 export const bookmarkSchema = z.object({
   ...syncFields,
-  url: z.string().max(2_048),
-  title: z.string().max(500),
-  description: z.string().max(5_000),
+  url: text(2_048),
+  title: text(500),
+  description: text(5_000),
   notebookId: id.nullable(),
-  tags: z.array(z.string().max(64)).max(50),
+  tags: z.array(text(64)).max(50),
   read: z.boolean(),
 });
 
@@ -107,7 +114,7 @@ const pixels = z.number().int().positive().max(100_000);
 
 export const attachmentSchema = z.object({
   ...syncFields,
-  name: z.string().max(200),
+  name: text(200),
   type: z.enum(IMAGE_TYPES),
   size: z.number().int().nonnegative().max(MAX_IMAGE_BYTES),
   width: pixels,

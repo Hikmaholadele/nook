@@ -16,9 +16,11 @@ import { syncFiles } from "@/lib/attachments/transfer";
 import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
 import { NookDB, databaseName } from "@/lib/local/db";
 import { onLocalChange } from "@/lib/local/repo";
+import type { AnyRecord } from "@/lib/model";
 import { DEFAULT_LIMITS, type StudyLimits } from "@/lib/srs/queue";
 import { SingleFlight } from "@/lib/single-flight";
 import { SyncAuthError, syncOnce } from "@/lib/sync/client";
+import { displayTitle } from "@/lib/text";
 import { useToast } from "./toast";
 import { Spinner } from "./ui";
 
@@ -84,6 +86,15 @@ function conflictMessage(copies: string[]): string {
     : `${copies.length} notes were changed in the same place on two devices. The other versions were kept as conflict copies.`;
 }
 
+/** Says which items stay on this device because the server does not accept their size. */
+function refusedMessage(records: AnyRecord[]): string {
+  if (records.length > 1) return `${records.length} items are too long to sync and are only on this device. Shorten them to sync them.`;
+  const [r] = records;
+  const name = "content" in r ? displayTitle(r.title, r.content) : "front" in r ? r.front : "title" in r ? r.title : "name" in r ? r.name : "";
+  const short = name.length > 60 ? `${name.slice(0, 60).trimEnd()}…` : name;
+  return `${short ? `“${short}”` : "An item"} is too long to sync and is only on this device. Shorten it to sync it.`;
+}
+
 const SYNC_INTERVAL = 60_000;
 const SYNC_DEBOUNCE = 1_500;
 
@@ -133,12 +144,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setSyncState("syncing");
       try {
-        const { conflicts } = await syncOnce(db);
+        const { conflicts, refused } = await syncOnce(db);
         if (conflicts.length > 0) notify(conflictMessage(conflicts));
         setLastSyncedAt(Date.now());
         const files = await syncFiles(db);
-        setSyncState(files.error ? "error" : "idle");
-        setSyncError(files.error);
+        const problem = files.error ?? (refused.length > 0 ? refusedMessage(refused) : null);
+        setSyncState(problem ? "error" : "idle");
+        setSyncError(problem);
       } catch (err) {
         if (err instanceof SyncAuthError) {
           // The session expired or was revoked. Keep local data; ask to sign in.
