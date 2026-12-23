@@ -21,6 +21,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Per-deck study options: in a deck's settings, set its own new cards per day, reviews per day, learning steps and relearning steps (written like `1m 10m 1h 1d`). Blank fields use the defaults. Studying all decks honours each deck's limits and caps the total with the limits in Settings. Database migration `0002_deck_study_options` adds four nullable columns to `decks`.
 - Task list checkboxes in the note preview (preview and split modes) can be clicked to tick or untick the item; the change is written back to the note's Markdown and saved like any other edit. Works for bulleted, numbered, nested and quoted task items.
 - Cloze deletion cards: write `{{c1::answer}}` (optionally `{{c1::answer::hint}}`) in a note line or in the new Cloze mode of the card dialog. Each cloze number becomes its own card, with the hidden part shown in bold on the back.
+- Browser tests of the main journeys, run on every pull request against a production build and Postgres: signing up and in, writing, tagging, searching, trashing and restoring notes, making and reviewing flashcards, writing offline, and merging edits from two devices. Run them with `npm run test:e2e`.
 - Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
 
 ### Fixed
