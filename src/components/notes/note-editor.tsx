@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Archive,
@@ -33,7 +33,9 @@ import {
   ensureTag,
   generateCardsFromNote,
   restoreNote,
+  saveNoteText,
   setNoteTags,
+  type NoteText,
 } from "@/lib/actions";
 import { IMAGE_TYPES, ImageError, prepareImage, type PreparedImage } from "@/lib/attachments/image";
 import { attachmentMarkdown } from "@/lib/attachments/refs";
@@ -44,6 +46,7 @@ import { setTaskChecked } from "@/lib/markdown/tasks";
 import { editorShortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
 import { update } from "@/lib/local/repo";
 import type { Note } from "@/lib/model";
+import { mapOffset } from "@/lib/sync/text-merge";
 import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
 import { useDb } from "../app-provider";
 import { Markdown } from "../markdown";
@@ -94,21 +97,41 @@ export function NoteEditor({
   const imageInput = useRef<HTMLInputElement>(null);
   const [addingImages, setAddingImages] = useState(false);
   /** Always the latest text, for work that finishes after a later edit. */
-  const lastPending = useRef<{ title: string; content: string }>({ title: note.title, content: note.content });
-  const lastSaved = useRef({ title: note.title, content: note.content });
+  const lastPending = useRef<NoteText>({ title: note.title, content: note.content });
+  const lastSaved = useRef<NoteText>({ title: note.title, content: note.content });
+  const cursor = useRef<[number, number] | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  /** Shows text that was changed outside this editor, keeping the cursor where it was. */
+  const adopt = useCallback((text: NoteText) => {
+    const shown = lastPending.current;
+    if (text.title === shown.title && text.content === shown.content) return;
+    const el = textarea.current;
+    if (el && document.activeElement === el && text.content !== shown.content) {
+      const at = [el.selectionStart, el.selectionEnd].map((o) => mapOffset(shown.content, text.content, o));
+      cursor.current = [at[0], at[1]];
+    }
+    lastPending.current = text;
+    setTitle(text.title);
+    setContent(text.content);
+  }, []);
+
+  // Changing the text from outside moves the cursor to the end; put it back.
+  useLayoutEffect(() => {
+    if (!cursor.current) return;
+    textarea.current?.setSelectionRange(...cursor.current);
+    cursor.current = null;
+  }, [content]);
 
   // Adopt changes that arrive from sync while the user is not typing.
   useEffect(() => {
     if (dirty.current) return;
     if (note.title !== lastSaved.current.title || note.content !== lastSaved.current.content) {
       lastSaved.current = { title: note.title, content: note.content };
-      lastPending.current = lastSaved.current;
-      setTitle(note.title);
-      setContent(note.content);
+      adopt(lastSaved.current);
     }
-  }, [note.title, note.content]);
+  }, [note.title, note.content, adopt]);
 
   // Flush pending edits when leaving the note.
   useEffect(() => {
@@ -117,19 +140,41 @@ export function NoteEditor({
     return () => {
       mounted.current = false;
       clearTimeout(timer.current);
-      if (dirty.current) void update(db, "notes", id, lastPending.current);
+      if (dirty.current) void saveNoteText(db, id, lastSaved.current, lastPending.current);
     };
   }, [db, note.id]);
 
-  function scheduleSave(next: { title: string; content: string }) {
+  /** Writes the latest text, merged with anything a sync changed since the last save. */
+  async function saveNow() {
+    clearTimeout(timer.current);
+    if (!dirty.current) return;
+    const base = lastSaved.current;
+    const next = lastPending.current;
+    lastSaved.current = next;
+    let stored;
+    try {
+      stored = await saveNoteText(db, note.id, base, next);
+    } catch (err) {
+      if (lastSaved.current === next) lastSaved.current = base;
+      throw err;
+    }
+    if (stored?.conflict) {
+      notify("This note was also changed on another device in the same place. The other version was kept as a conflict copy.");
+    }
+    // Typed on while saving: the next save starts from `next` and merges again.
+    if (lastPending.current !== next) return;
+    dirty.current = false;
+    if (stored) {
+      lastSaved.current = { title: stored.title, content: stored.content };
+      if (mounted.current) adopt(lastSaved.current);
+    }
+  }
+
+  function scheduleSave(next: NoteText) {
     dirty.current = true;
     lastPending.current = next;
     clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      lastSaved.current = next;
-      await update(db, "notes", note.id, next);
-      dirty.current = false;
-    }, SAVE_DELAY);
+    timer.current = setTimeout(() => void saveNow(), SAVE_DELAY);
   }
 
   const onTitle = (v: string) => {
@@ -541,7 +586,7 @@ export function NoteEditor({
         <span className="ml-auto">Edited {relativeTime(note.updatedAt)}</span>
       </div>
 
-      <MakeCardsDialog open={cardsOpen} onClose={() => setCardsOpen(false)} note={{ ...note, title, content }} />
+      <MakeCardsDialog open={cardsOpen} onClose={() => setCardsOpen(false)} note={{ ...note, title, content }} onSave={saveNow} />
     </div>
   );
 }
@@ -630,7 +675,17 @@ function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[];
   );
 }
 
-function MakeCardsDialog({ open, onClose, note }: { open: boolean; onClose: () => void; note: Note }) {
+function MakeCardsDialog({
+  open,
+  onClose,
+  note,
+  onSave,
+}: {
+  open: boolean;
+  onClose: () => void;
+  note: Note;
+  onSave: () => Promise<void>;
+}) {
   const db = useDb();
   const notify = useToast();
   const decks = useLiveQuery(() => db.decks.filter((d) => d.deletedAt === null).toArray(), [db], []);
@@ -642,7 +697,7 @@ function MakeCardsDialog({ open, onClose, note }: { open: boolean; onClose: () =
     let target = chosenDeck;
     if (!target) target = (await createDeck(db, displayTitle(note.title, note.content))).id;
     // Make sure the latest text is saved before extracting.
-    await update(db, "notes", note.id, { title: note.title, content: note.content });
+    await onSave();
     const added = await generateCardsFromNote(db, note, target);
     notify(added ? `Added ${added} flashcard${added === 1 ? "" : "s"}.` : "These cards already exist.");
     onClose();

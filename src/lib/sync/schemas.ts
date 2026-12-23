@@ -143,6 +143,12 @@ const changeSet = z
 export const syncRequestSchema = z.object({
   cursor: z.number().int().nonnegative(),
   changes: changeSet,
+  /**
+   * For pushed notes the client can merge: the `updatedAt` of the server
+   * version its edits started from, by note id. If the server has moved on,
+   * it refuses the push and returns its version instead of overwriting it.
+   */
+  noteBases: z.record(id, ts).optional(),
 });
 
 export type SyncRequest = z.infer<typeof syncRequestSchema>;

@@ -20,6 +20,14 @@ export interface OutboxEntry {
   collection: CollectionName;
   id: string;
   queuedAt: number;
+  /**
+   * Notes only: the version both this device and the server had when the
+   * unsent edits began, so they can be merged with edits made elsewhere.
+   * Missing for notes the server has never confirmed.
+   */
+  base?: Note;
+  /** `updatedAt` of each version of the note sent since `base`, to recognise our own edits if a reply was lost. */
+  sent?: number[];
 }
 
 /** The bytes of an attachment held on this device. */

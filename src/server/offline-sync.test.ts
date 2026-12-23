@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { NookDB } from "@/lib/local/db";
 import { live, remove, save, update } from "@/lib/local/repo";
+import { saveNoteText } from "@/lib/actions";
 import { syncFields, type Note } from "@/lib/model";
 import { syncOnce, type Transport } from "@/lib/sync/client";
 import { syncRequestSchema } from "@/lib/sync/schemas";
@@ -53,7 +54,7 @@ describe("offline-first sync between devices", () => {
     expect((await phone.notes.get(note.id))?.title).toBe("Written offline");
   });
 
-  it("resolves concurrent edits by last write wins on every device", async () => {
+  it("gives a title edited on two devices the later value everywhere", async () => {
     const a = device();
     const b = device();
     const [note] = await save(a, "notes", newNote("Shared"));
@@ -114,5 +115,117 @@ describe("offline-first sync between devices", () => {
     await syncOnce(a, transport);
     expect(await a.notes.toArray()).toEqual(before);
     expect(await a.outbox.count()).toBe(0);
+  });
+});
+
+describe("edits to one note on two devices", () => {
+  const pause = () => new Promise((r) => setTimeout(r, 5));
+
+  /** Two devices that both have a synced note with this content. */
+  async function pair(content: string) {
+    const a = device();
+    const b = device();
+    const [note] = await save(a, "notes", { ...newNote("Shared"), content });
+    await syncOnce(a, transport);
+    await syncOnce(b, transport);
+    const settle = async () => {
+      const results = [];
+      for (const db of [a, b, a]) results.push(await syncOnce(db, transport));
+      expect(await a.outbox.count()).toBe(0);
+      expect(await b.outbox.count()).toBe(0);
+      const [onA, onB] = [await a.notes.get(note.id), await b.notes.get(note.id)];
+      expect(onA).toEqual(onB);
+      return { note: onA!, conflicts: results.flatMap((r) => r.conflicts) };
+    };
+    const copies = async (db: NookDB) =>
+      (await live(db, "notes")).filter((n) => n.title === "Shared (conflict copy)" && n.createdAt >= note.createdAt);
+    return { a, b, id: note.id, settle, copies };
+  }
+
+  it("keeps different fields changed on each", async () => {
+    const { a, b, id, settle } = await pair("text");
+    await update(a, "notes", id, { pinned: true });
+    await update(b, "notes", id, { title: "Renamed" });
+    await update(b, "notes", id, { content: "more text" });
+    const { note, conflicts } = await settle();
+    expect(note).toMatchObject({ pinned: true, title: "Renamed", content: "more text" });
+    expect(conflicts).toEqual([]);
+  });
+
+  it("merges text, also when the edit that syncs last was made first", async () => {
+    const { a, b, id, settle, copies } = await pair("- [ ] one\n- [ ] two");
+    await update(b, "notes", id, { content: "- [x] one\n- [ ] two" });
+    await pause();
+    await update(a, "notes", id, { content: "- [ ] one\n- [x] two\n- [ ] three" });
+    const { note } = await settle();
+    expect(note.content).toBe("- [x] one\n- [x] two\n- [ ] three");
+    expect(await copies(a)).toEqual([]);
+  });
+
+  it("keeps the other version as one copy on every device when the same line changed", async () => {
+    const { a, b, id, settle, copies } = await pair("draft");
+    await update(a, "notes", id, { content: "from A" });
+    await pause();
+    await update(b, "notes", id, { content: "from B" });
+    const { note, conflicts } = await settle();
+    expect(note.content).toBe("from B");
+    expect(conflicts).toEqual(["Shared (conflict copy)"]);
+    for (const db of [a, b]) expect((await copies(db)).map((n) => n.content)).toEqual(["from A"]);
+  });
+
+  it("does not mistake its own edit for someone else's when a reply is lost", async () => {
+    const { a, id, settle, copies } = await pair("draft");
+    const lossy: Transport = async (body) => {
+      await transport(body);
+      throw new TypeError("connection lost");
+    };
+    await update(a, "notes", id, { content: "draft 1" });
+    await expect(syncOnce(a, lossy)).rejects.toThrow("connection lost");
+    await update(a, "notes", id, { content: "draft 2" });
+    const { note, conflicts } = await settle();
+    expect(note.content).toBe("draft 2");
+    expect(conflicts).toEqual([]);
+    expect(await copies(a)).toEqual([]);
+  });
+
+  it("merges edits made while a sync is in flight", async () => {
+    const { a, b, id, settle } = await pair("one\ntwo");
+    await update(a, "notes", id, { content: "ONE\ntwo" });
+    let typed = false;
+    await syncOnce(a, async (body) => {
+      const reply = await transport(body);
+      if (!typed) {
+        typed = true;
+        await update(a, "notes", id, { content: "ONE!\ntwo" });
+      }
+      return reply;
+    });
+    await update(b, "notes", id, { content: "one\nTWO" });
+    const { note, conflicts } = await settle();
+    expect(note.content).toBe("ONE!\nTWO");
+    expect(conflicts).toEqual([]);
+  });
+
+  it("does not write back older text from an editor that was open during a sync", async () => {
+    const { a, b, id, settle } = await pair("one\ntwo");
+    await update(b, "notes", id, { content: "one\nTWO" });
+    await syncOnce(b, transport);
+    await syncOnce(a, transport); // A's editor still shows the old text
+    const typed = { title: "Shared", content: "ONE\ntwo" };
+    const stored = await saveNoteText(a, id, { title: "Shared", content: "one\ntwo" }, typed);
+    expect(stored).toEqual({ title: "Shared", content: "ONE\nTWO", conflict: false });
+    expect((await settle()).note.content).toBe("ONE\nTWO");
+  });
+
+  it("still accepts pushes from clients that do not send what they started from", async () => {
+    const { a, b, id } = await pair("draft");
+    const old: Transport = ({ cursor, changes }) => transport({ cursor, changes });
+    await update(a, "notes", id, { content: "from A" });
+    await syncOnce(a, transport);
+    await pause();
+    await update(b, "notes", id, { content: "from an old client" });
+    await syncOnce(b, old);
+    await syncOnce(a, transport);
+    expect((await a.notes.get(id))?.content).toBe("from an old client");
   });
 });

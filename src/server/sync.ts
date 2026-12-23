@@ -26,7 +26,9 @@ function toRecord(row: Row): Record<string, unknown> {
  *
  * Push: each record is upserted only if it is newer than the stored copy
  * (last write wins on `updatedAt`). A pushed record that loses is returned in
- * the response so the client adopts the winner.
+ * the response so the client adopts the winner. A note pushed with the version
+ * its edits started from is refused if the stored note has changed since, and
+ * returned the same way, so the client can merge the two and push again.
  *
  * Pull: rows whose `seq` is above the client's cursor, oldest first, capped
  * per collection; `more` tells the client to call again.
@@ -48,7 +50,9 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
     for (const name of COLLECTIONS) {
       const incoming = (req.changes[name] ?? []) as { id: string }[];
       const table = syncedTables[name] as unknown as PgTable & Record<string, never>;
-      const won = await pushCollection(tx as unknown as Database, table, userId, incoming);
+      const stale = name === "notes" ? await staleNotes(tx as unknown as Database, userId, req) : new Set<string>();
+      const accepted = incoming.filter((r) => !stale.has(r.id));
+      const won = await pushCollection(tx as unknown as Database, table, userId, accepted);
       applied.set(name, won);
       if (name === "attachments") {
         const deleted = (req.changes.attachments ?? []).filter((r) => r.deletedAt !== null && won.has(r.id));
@@ -75,8 +79,9 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
         more = true;
         pulled.length = PULL_LIMIT;
       }
+      const answered = new Set(incoming.map((r) => r.id));
       for (const row of pulled) {
-        if (!won.has(row.id)) records.push(toRecord(row));
+        if (!answered.has(row.id)) records.push(toRecord(row));
       }
       if (records.length > 0) (out as Record<string, unknown[]>)[name] = records;
 
@@ -93,6 +98,19 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
 
 function col(table: PgTable, key: string) {
   return (getTableColumns(table) as Record<string, ReturnType<typeof getTableColumns>[string]>)[key];
+}
+
+/** Ids of pushed notes that were edited from a version the server no longer has. */
+async function staleNotes(tx: Database, userId: string, req: SyncRequest): Promise<Set<string>> {
+  const bases = new Map(Object.entries(req.noteBases ?? {}));
+  const ids = (req.changes.notes ?? []).map((n) => n.id).filter((id) => bases.has(id));
+  if (ids.length === 0) return new Set();
+  const { notes } = syncedTables;
+  const rows = await tx
+    .select({ id: notes.id, updatedAt: notes.updatedAt })
+    .from(notes)
+    .where(and(eq(notes.userId, userId), inArray(notes.id, ids)));
+  return new Set(rows.filter((r) => r.updatedAt !== bases.get(r.id)).map((r) => r.id));
 }
 
 async function pushCollection(

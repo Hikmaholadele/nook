@@ -6,7 +6,7 @@ import type { ImageType } from "./attachments/image";
  * Every synced record carries the same bookkeeping fields:
  * - `id`         client-generated UUID, so records can be created offline
  * - `createdAt`  epoch milliseconds
- * - `updatedAt`  epoch milliseconds, used for last-write-wins conflict resolution
+ * - `updatedAt`  epoch milliseconds, used for conflict resolution
  * - `deletedAt`  epoch milliseconds or null; deletes are soft so they can sync
  */
 

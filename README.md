@@ -23,7 +23,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 - **Spaced repetition**: an SM-2-family scheduler with learning and relearning steps, ease adjustments, overdue credit and daily limits. Each deck can set its own daily limits and learning steps. Keyboard-driven review sessions with undo.
 - **Progress**: due counts, streaks, retention, a 30-day review history and a 7-day forecast.
 - **Bookmarks**: save links with notes and tags, and keep a reading list.
-- **Offline PWA**: installable; every screen reads from the on-device database, and changes sync in the background.
+- **Offline PWA**: installable; every screen reads from the on-device database, and changes sync in the background. Edits to the same note on two devices are merged.
 - **Import, export and backup**: import Markdown files, a folder (an Obsidian vault, for example) or a zip, with folders becoming notebooks and front matter titles, tags and dates kept; full JSON backup and restore (merge, never overwriting newer edits); and Markdown export of all notes as a zip of notebook folders.
 - **Keyboard shortcuts**: press `?` anywhere (or pick "Keyboard shortcuts" in the command palette) for a reference sheet of every shortcut, with ⌘ or Ctrl shown to match your platform.
 - **Responsive**: desktop three-pane notes workspace, mobile bottom navigation, light and dark themes.
@@ -61,7 +61,7 @@ To develop against a real Postgres instead, copy `.env.example` to `.env.local`,
 | **Next.js 16 (App Router) + React 19 + TypeScript** | One codebase for the UI and the small API; first-class Vercel deployment; every app screen prerenders to a static shell that a service worker can cache for offline use. |
 | **IndexedDB via Dexie (local-first)** | The browser database is the source the UI reads from, so every feature works offline and feels instant. Live queries re-render screens when data changes, including changes arriving from sync. |
 | **Postgres + Drizzle ORM** | A relational model with typed queries and plain SQL migrations. Works with any Postgres host (Neon, Supabase, RDS). PGlite gives zero-setup local development and fast, real-SQL tests. |
-| **Custom sync protocol** | Small and auditable: soft deletes, last-write-wins on `updatedAt`, a global change sequence for incremental pulls, and per-user advisory locks. See [docs/architecture.md](docs/architecture.md). |
+| **Custom sync protocol** | Small and auditable: soft deletes, last-write-wins on `updatedAt` with three-way merging for notes, a global change sequence for incremental pulls, and per-user advisory locks. See [docs/architecture.md](docs/architecture.md). |
 | **MiniSearch** | Full-text search in the browser over the local data, so search works offline with prefix and fuzzy matching. |
 | **jose + bcryptjs** | Signed, stateless session cookies with server-side revocation, and portable password hashing without native modules. |
 | **Tailwind CSS 4** | Design tokens as CSS variables with light and dark themes. |
