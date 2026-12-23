@@ -29,8 +29,22 @@ Set these for Production (and Preview if you use preview deployments):
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Postgres connection string (pooled on serverless). |
 | `AUTH_SECRET` | Yes | Random string, at least 32 characters, used to sign session cookies. Generate with `openssl rand -base64 48`. Changing it signs everyone out. |
+| `SMTP_HOST` | For password reset | Mail server, for example `smtp.gmail.com`. |
+| `SMTP_USER` | For password reset | Mail account user name. For Gmail, the full address. |
+| `SMTP_PASSWORD` | For password reset | Mail account password. For Gmail, an app password, not the account password. |
+| `SMTP_PORT` | No | Defaults to `465` (TLS). Other ports, such as `587`, must support STARTTLS. |
+| `EMAIL_FROM` | No | Sender, for example `Nook <you@example.com>`. Defaults to `Nook <SMTP_USER>`. Set it when the user name is not an email address. |
+| `APP_URL` | Outside Vercel | Public address of the site, used in email links. On Vercel it defaults to the production domain, as long as system environment variables are enabled for the project. |
 
-No other variables are needed. Nook uses no third-party APIs.
+Everything except password reset works without the email variables. Any SMTP provider can be used. Redeploy after adding or changing variables.
+
+### Sending from a Gmail account
+
+1. Turn on 2-Step Verification for the Google account.
+2. Create an app password at <https://myaccount.google.com/apppasswords>.
+3. Set `SMTP_HOST` to `smtp.gmail.com`, `SMTP_USER` to the Gmail address and `SMTP_PASSWORD` to the app password.
+
+Emails come from that address, and Gmail limits how many can be sent each day. For more volume, or to send from your own domain, use an email service and verify the domain there.
 
 ## 4. Apply database migrations
 
@@ -59,7 +73,8 @@ On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel
 - **One database per environment.** Preview deployments share whatever `DATABASE_URL` they are given; use a separate database (for example a Neon branch) for previews if you want isolation.
 - **Request size.** Vercel functions accept bodies up to 4.5 MB. The sync client batches uploads under about 2 MB, so the only practical limit is a single note over roughly 1 MB of text, which the API rejects.
 - **Images live in Postgres.** Each account can store up to 50 MB of images, which counts towards the database size of your plan. The limit is `MAX_ACCOUNT_IMAGE_BYTES` in `src/lib/attachments/image.ts`.
-- **No email features yet.** There is no email verification or password reset; adding them needs an email provider and is on the roadmap.
+- **No email verification.** An account can be created with an address its owner does not control or mistyped, and a mistyped address cannot receive a reset link.
+- **Failed reset emails are only logged.** The page gives the same answer either way so it does not reveal which addresses have accounts. Look for "Could not send a password reset email" in the function logs.
 - **Rate limiting is per account and per client address.** The client address comes from `x-forwarded-for`, which Vercel sets. Behind a proxy that does not set it, all clients share one address bucket. For heavy abuse, add Vercel Firewall rules as well.
 - **Clock-based conflict resolution.** Concurrent edits to the same record resolve by the editing device's clock (last write wins). A device with a badly wrong clock can win or lose conflicts unexpectedly.
 - **Service worker in production only.** Offline support is active in production builds, not in `npm run dev`.

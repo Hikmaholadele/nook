@@ -28,6 +28,12 @@ export const AUTH_LIMITS = {
   loginPerIp: { limit: 50, windowMs: 15 * MINUTE },
   /** Mass account creation from one address. */
   registerPerIp: { limit: 10, windowMs: 60 * MINUTE },
+  /** Filling one person's inbox with reset emails. */
+  forgotPerEmail: { limit: 3, windowMs: 60 * MINUTE },
+  /** Requesting reset emails for many accounts from one address. */
+  forgotPerIp: { limit: 20, windowMs: 60 * MINUTE },
+  /** Submitting reset links from one address. */
+  resetPerIp: { limit: 20, windowMs: 15 * MINUTE },
 } satisfies Record<string, RateLimitRule>;
 
 /** Counts one attempt for `key` and reports whether it is within the rule. */

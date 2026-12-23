@@ -160,6 +160,12 @@ export const credentialsSchema = z.object({
   password: z.string().min(8, "Use at least 8 characters").max(200),
 });
 
+export const forgotPasswordSchema = credentialsSchema.pick({ email: true });
+
+export const resetPasswordSchema = credentialsSchema.pick({ password: true }).extend({
+  token: z.string().min(1).max(1000),
+});
+
 export const registerSchema = credentialsSchema.extend({
   name: z.string().trim().min(1, "Tell us your name").max(100),
 });
