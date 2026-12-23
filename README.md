@@ -49,10 +49,23 @@ To develop against a real Postgres instead, copy `.env.example` to `.env.local`,
 | `npm run build` | Production build |
 | `npm start` | Serve the production build |
 | `npm test` | Unit and integration tests (Vitest) |
+| `npm run test:e2e` | Browser tests against a production build (Playwright, see below) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run db:generate` | Generate a SQL migration after changing `src/server/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations to the database in `DATABASE_URL` |
+
+### Browser tests
+
+`npm run test:e2e` applies the migrations, builds the app, serves it on port 3100 and drives it in Chromium. It needs an empty Postgres database, and the browser once:
+
+```bash
+npx playwright install chromium
+docker run -d --name nook-e2e -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=nook_e2e postgres:17
+npm run test:e2e
+```
+
+Set `E2E_DATABASE_URL` to use another database. The tests create accounts in it, and they never read `DATABASE_URL`.
 
 ## Tech stack and why
 
@@ -66,6 +79,7 @@ To develop against a real Postgres instead, copy `.env.example` to `.env.local`,
 | **jose + bcryptjs** | Signed, stateless session cookies with server-side revocation, and portable password hashing without native modules. |
 | **Tailwind CSS 4** | Design tokens as CSS variables with light and dark themes. |
 | **Vitest + fake-indexeddb** | Tests the scheduler, search, backup, domain actions, and end-to-end sync between two simulated devices and a real Postgres engine. |
+| **Playwright** | Drives a production build in Chromium for what those cannot reach: whole journeys, the service worker offline, and two signed-in browsers at once. |
 
 ## Project structure
 
@@ -90,6 +104,7 @@ src/
     sync.ts            Server side of sync
     attachments.ts     Server side of image storage
 drizzle/               SQL migrations
+e2e/                   Browser tests
 public/                PWA manifest, icons, service worker
 docs/                  Architecture and deployment guides
 ```

@@ -35,4 +35,4 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 - [x] Rate limiting for authentication endpoints
 - [ ] Study heatmap and per-deck retention charts
 - [ ] Browser extension or share target for saving bookmarks
-- [ ] End-to-end tests with Playwright in CI
+- [x] End-to-end tests with Playwright in CI

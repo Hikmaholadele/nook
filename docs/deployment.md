@@ -66,7 +66,7 @@ On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request: install, lint, type-check, tests, and a production build. With Vercel's GitHub integration, every push to `main` deploys to production and every pull request gets a preview deployment.
+`.github/workflows/ci.yml` runs on every push and pull request: install, lint, type-check, tests, and a production build, plus a second job with browser tests against a throwaway Postgres. With Vercel's GitHub integration, every push to `main` deploys to production and every pull request gets a preview deployment.
 
 ## Known limitations
 
