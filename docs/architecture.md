@@ -43,14 +43,14 @@ On the server every synced table has the primary key `(user_id, id)`, so ids are
 
 ## Sync protocol
 
-One endpoint, `POST /api/sync`, takes `{ cursor, changes }` and returns `{ cursor, changes, more }`.
+One endpoint, `POST /api/sync`, takes `{ cursor, changes, noteBases }` and returns `{ cursor, changes, more }`.
 
 **Client side** (`src/lib/sync/client.ts`)
 
 1. Every local write goes through `save()`, which updates the record and adds `collection:id` to an **outbox** in the same IndexedDB transaction, so a change can never be lost between the two.
 2. A sync sends the outbox records (batched under ~2 MB) together with the last **cursor**.
 3. When the response arrives, outbox entries are cleared only for records that did not change again while the request was in flight.
-4. Incoming records are applied unless the device has an unsent edit that is newer.
+4. Incoming records are applied unless the device has an unsent edit that is newer. Notes with unsent edits are merged instead (see below).
 5. The loop repeats while the server reports `more` or the outbox still has entries.
 
 Sync runs at startup, 1.5 s after local edits, when the browser comes back online, when the tab becomes visible, and every minute.
@@ -60,12 +60,23 @@ Sync runs at startup, 1.5 s after local edits, when the browser comes back onlin
 1. Validates the body with zod; unknown fields (such as a forged `userId`) are stripped.
 2. Takes a per-user transaction-scoped advisory lock, so one user's syncs are serialised and a pull can never skip a sequence number that commits later.
 3. Upserts each pushed record only if `excluded.updated_at > stored.updated_at` (last write wins). Every successful write takes a new value from the global `sync_seq` sequence.
-4. Returns the stored winner for any pushed record that lost, so the device converges.
-5. Returns rows with `seq > cursor`, oldest first, capped per collection, and a new cursor. When a pull is truncated the cursor stops at the first row not sent, so paging never skips data.
+4. Refuses a pushed note whose edits started from a version that is no longer the stored one.
+5. Returns the stored winner for any pushed record that lost or was refused, so the device converges.
+6. Returns rows with `seq > cursor`, oldest first, capped per collection, and a new cursor. When a pull is truncated the cursor stops at the first row not sent, so paging never skips data.
 
-**Conflicts**: last write wins per record, by `updatedAt`. Local writes always increase `updatedAt` past the previous value. A delete is an update with `deletedAt` set, so it follows the same rule, and an edit made after a delete restores the record. This is predictable and sufficient for a single person's data across devices; field-level merging of concurrent edits to the same note is on the roadmap.
+**Conflicts**: last write wins per record, by `updatedAt`. Local writes always increase `updatedAt` past the previous value. A delete is an update with `deletedAt` set, so it follows the same rule, and an edit made after a delete restores the record. This is predictable and sufficient for most of a single person's data across devices. Notes, where losing an edit hurts most, are merged.
 
-The protocol is covered by integration tests that run two simulated browsers (fake IndexedDB) against the real server logic on PGlite: offline edits, concurrent edits, newer-unsent edits, deletes, idempotency and paging.
+**Merging notes**: the outbox entry of an edited note keeps its `base`, the server version the unsent edits started from, and each push names that version in `noteBases`. If the stored note has changed since, the server refuses the push and returns its version. The device then has all three versions and merges them (`src/lib/sync/note-merge.ts`), in the same transaction that stores the result with the server's version as its new base, and pushes again.
+
+- A field only one side changed takes that change; if both changed it, the later edit wins.
+- Text is merged line by line (`src/lib/sync/text-merge.ts`). Neighbouring lines do not conflict, and lines both sides added at the same place are both kept. If both changed the same lines differently, the later text stays and the earlier one becomes a new note titled "… (conflict copy)" in the same notebook, without the original's tags.
+- A note deleted on one device and written in afterwards on another comes back. One emptied from the trash stays empty unless it was edited later.
+- The outbox also remembers which versions were sent, so a device whose reply got lost recognises its own edit when the server returns it.
+- The editor saves through `saveNoteText()`, which merges in the same way when the stored note changed since the editor last read it, so an open editor cannot write older text back.
+
+Clients that send no `noteBases` (an app shell cached before this existed) get plain last write wins.
+
+The protocol is covered by integration tests that run two simulated browsers (fake IndexedDB) against the real server logic on PGlite: offline edits, concurrent edits, merges and conflict copies, lost replies, newer-unsent edits, deletes, idempotency and paging.
 
 ## Images
 

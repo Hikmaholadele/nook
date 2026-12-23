@@ -1,5 +1,5 @@
-import type { CollectionName, Collections } from "../model";
-import type { NookDB } from "./db";
+import type { CollectionName, Collections, Note } from "../model";
+import type { NookDB, OutboxEntry } from "./db";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -36,9 +36,19 @@ export async function save<K extends CollectionName>(
     const out = list.map((r, i) => ({ ...r, updatedAt: bump(existing[i]?.updatedAt) }));
     await table.bulkPut(out);
     const queuedAt = Date.now();
-    await db.outbox.bulkPut(
-      out.map((r) => ({ key: `${collection}:${r.id}`, collection, id: r.id, queuedAt })),
-    );
+    const entries: OutboxEntry[] = out.map((r) => ({ key: `${collection}:${r.id}`, collection, id: r.id, queuedAt }));
+    if (collection === "notes") {
+      // Remember what the unsent edits started from: the stored copy for the
+      // first one, and whatever is already remembered for the ones after it.
+      const queued = await db.outbox.bulkGet(entries.map((e) => e.key));
+      entries.forEach((entry, i) => {
+        const earlier = queued[i];
+        const base = earlier ? earlier.base : (existing[i] as Note | undefined);
+        if (base) entry.base = base;
+        if (earlier?.sent) entry.sent = earlier.sent;
+      });
+    }
+    await db.outbox.bulkPut(entries);
     return out;
   });
   notify();

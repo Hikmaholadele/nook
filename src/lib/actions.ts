@@ -15,6 +15,7 @@ import {
   type ReviewLog,
   type Tag,
 } from "./model";
+import { mergeNote } from "./sync/note-merge";
 import { planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
 import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
@@ -22,6 +23,8 @@ import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from 
  * Domain operations. UI components call these rather than writing records
  * directly, so the rules (cascades, tag links, scheduling) live in one place.
  */
+
+export type NoteText = Pick<Note, "title" | "content">;
 
 export async function createNote(
   db: NookDB,
@@ -36,6 +39,31 @@ export async function createNote(
     archived: false,
   });
   return note;
+}
+
+/**
+ * Saves text typed in the editor. `base` is the text the typing started from:
+ * if the stored note has changed since (a sync brought in edits from another
+ * device), the two are merged instead of the older text being written back.
+ * Returns the text now stored, and whether a conflict copy had to be made.
+ */
+export async function saveNoteText(
+  db: NookDB,
+  noteId: string,
+  base: NoteText,
+  next: NoteText,
+): Promise<(NoteText & { conflict: boolean }) | undefined> {
+  return db.transaction("rw", db.notes, db.outbox, async () => {
+    const current = await db.notes.get(noteId);
+    if (!current) return undefined;
+    const typed: Note = { ...current, ...next, updatedAt: Math.max(Date.now(), current.updatedAt) };
+    const { note, copy } = mergeNote({ ...current, ...base }, typed, current);
+    if (copy) await save(db, "notes", copy);
+    if (note.title !== current.title || note.content !== current.content) {
+      await save(db, "notes", { ...current, title: note.title, content: note.content });
+    }
+    return { title: note.title, content: note.content, conflict: copy !== null };
+  });
 }
 
 export async function createNotebook(db: NookDB, name: string, parentId: string | null = null): Promise<Notebook> {

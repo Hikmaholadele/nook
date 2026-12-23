@@ -19,6 +19,7 @@ import { onLocalChange } from "@/lib/local/repo";
 import { DEFAULT_LIMITS, type StudyLimits } from "@/lib/srs/queue";
 import { SingleFlight } from "@/lib/single-flight";
 import { SyncAuthError, syncOnce } from "@/lib/sync/client";
+import { useToast } from "./toast";
 import { Spinner } from "./ui";
 
 export type SyncState = "idle" | "syncing" | "offline" | "error";
@@ -77,11 +78,18 @@ export function applyTheme(theme: Settings["theme"]): void {
   document.documentElement.classList.toggle("dark", dark);
 }
 
+function conflictMessage(copies: string[]): string {
+  return copies.length === 1
+    ? `A note was changed in the same place on two devices. The other version is in “${copies[0]}”.`
+    : `${copies.length} notes were changed in the same place on two devices. The other versions were kept as conflict copies.`;
+}
+
 const SYNC_INTERVAL = 60_000;
 const SYNC_DEBOUNCE = 1_500;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const notify = useToast();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [db, setDb] = useState<NookDB | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -125,7 +133,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setSyncState("syncing");
       try {
-        await syncOnce(db);
+        const { conflicts } = await syncOnce(db);
+        if (conflicts.length > 0) notify(conflictMessage(conflicts));
         setLastSyncedAt(Date.now());
         const files = await syncFiles(db);
         setSyncState(files.error ? "error" : "idle");
@@ -142,7 +151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSyncError(offline ? null : (err as Error).message);
       }
     });
-  }, [db, flight]);
+  }, [db, flight, notify]);
 
   // Sync on start, after local edits (debounced), when back online,
   // when the tab becomes visible, and periodically.

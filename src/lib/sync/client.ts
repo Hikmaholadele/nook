@@ -1,13 +1,16 @@
-import type { NookDB } from "../local/db";
-import { COLLECTIONS, type AnyRecord, type CollectionName } from "../model";
-import type { ChangeSet, SyncResponse } from "./schemas";
+import type { NookDB, OutboxEntry } from "../local/db";
+import { COLLECTIONS, type AnyRecord, type CollectionName, type Note } from "../model";
+import { mergeNote, sameNote } from "./note-merge";
+import type { ChangeSet, SyncRequest, SyncResponse } from "./schemas";
 
 /** Rough request-body budget; Vercel functions accept up to 4.5 MB. */
 const MAX_BATCH_BYTES = 2_000_000;
 const MAX_BATCH_RECORDS = 1_000;
 const MAX_ROUNDS = 50;
+/** Unconfirmed versions remembered per note; only grows while replies keep getting lost. */
+const MAX_SENT = 50;
 
-export type Transport = (body: { cursor: number; changes: ChangeSet }) => Promise<SyncResponse>;
+export type Transport = (body: SyncRequest) => Promise<SyncResponse>;
 
 export class SyncAuthError extends Error {}
 
@@ -29,9 +32,16 @@ export async function getCursor(db: NookDB): Promise<number> {
 }
 
 /** Collects queued local changes, staying within the request budget. */
-async function collectBatch(db: NookDB): Promise<{ changes: ChangeSet; pushed: AnyRecord[]; collections: CollectionName[] }> {
+async function collectBatch(db: NookDB): Promise<{
+  changes: ChangeSet;
+  noteBases: Record<string, number>;
+  pushed: AnyRecord[];
+  collections: CollectionName[];
+}> {
   const entries = await db.outbox.orderBy("key").toArray();
   const changes: Record<string, AnyRecord[]> = {};
+  const noteBases: Record<string, number> = {};
+  const sentNotes = new Map<string, number>();
   const pushed: AnyRecord[] = [];
   const collections: CollectionName[] = [];
   let bytes = 0;
@@ -48,13 +58,66 @@ async function collectBatch(db: NookDB): Promise<{ changes: ChangeSet; pushed: A
     (changes[entry.collection] ??= []).push(record);
     pushed.push(record);
     collections.push(entry.collection);
+    if (entry.collection === "notes") {
+      if (entry.base) noteBases[record.id] = entry.base.updatedAt;
+      sentNotes.set(entry.key, record.updatedAt);
+    }
   }
-  return { changes: changes as ChangeSet, pushed, collections };
+  await rememberSent(db, sentNotes);
+  return { changes: changes as ChangeSet, noteBases, pushed, collections };
+}
+
+/** Records which versions of notes are about to be sent, in case the reply never arrives. */
+async function rememberSent(db: NookDB, versions: Map<string, number>): Promise<void> {
+  if (versions.size === 0) return;
+  await db.transaction("rw", db.outbox, async () => {
+    const entries = (await db.outbox.bulkGet([...versions.keys()])).flatMap((entry) => {
+      const version = entry && versions.get(entry.key);
+      if (!entry || version === undefined || entry.sent?.includes(version)) return [];
+      return [{ ...entry, sent: [...(entry.sent ?? []), version].slice(-MAX_SENT) }];
+    });
+    await db.outbox.bulkPut(entries);
+  });
+}
+
+/**
+ * Settles the server's version of a note against unsent edits on this device.
+ * Returns the copy made when both rewrote the same lines, if any.
+ */
+async function receiveNote(db: NookDB, entry: OutboxEntry, local: Note, remote: Note): Promise<Note | null> {
+  const accept = async () => {
+    await db.notes.put(remote);
+    await db.outbox.delete(entry.key);
+  };
+  const keepLocal = () => db.outbox.put({ ...entry, base: remote, sent: [] });
+
+  // Already accounted for: a repeated or late reply.
+  if (entry.base && remote.updatedAt <= entry.base.updatedAt) return null;
+  if (remote.updatedAt === local.updatedAt) await accept();
+  // Our own earlier version coming back: the local note already builds on it.
+  else if (entry.sent?.includes(remote.updatedAt)) await keepLocal();
+  else if (!entry.base) await (local.updatedAt > remote.updatedAt ? keepLocal() : accept());
+  else {
+    const { note, copy } = mergeNote(entry.base, local, remote);
+    if (sameNote(note, remote)) await accept();
+    else {
+      await db.notes.put(note);
+      await keepLocal();
+    }
+    if (copy) {
+      await db.notes.put(copy);
+      await db.outbox.put({ key: `notes:${copy.id}`, collection: "notes", id: copy.id, queuedAt: Date.now() });
+    }
+    return copy;
+  }
+  return null;
 }
 
 export interface SyncResult {
   pushed: number;
   pulled: number;
+  /** Titles of the copies made of notes whose edits here and elsewhere could not be merged. */
+  conflicts: string[];
 }
 
 /**
@@ -65,26 +128,39 @@ export interface SyncResult {
  * - A record with no unsent local edits always takes the server's copy.
  * - A record with unsent local edits keeps the local copy only if it is
  *   newer; it will be pushed on the next round.
+ * - Notes are the exception: unsent edits are merged with the server's copy
+ *   (see note-merge.ts) and the result is pushed on the next round.
  */
 export async function syncOnce(db: NookDB, transport: Transport = httpTransport): Promise<SyncResult> {
   let pushedTotal = 0;
   let pulledTotal = 0;
+  const conflicts: string[] = [];
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const cursor = await getCursor(db);
-    const { changes, pushed, collections } = await collectBatch(db);
-    const response = await transport({ cursor, changes });
+    const { changes, noteBases, pushed, collections } = await collectBatch(db);
+    const response = await transport({ cursor, changes, noteBases });
     pushedTotal += pushed.length;
 
     const tables = COLLECTIONS.map((c) => db.coll(c));
     await db.transaction("rw", [...tables, db.outbox, db.meta], async () => {
-      // Clear outbox entries for records that did not change while in flight.
+      const returned = new Set(COLLECTIONS.flatMap((c) => (response.changes[c] ?? []).map((r) => `${c}:${r.id}`)));
+      // Clear outbox entries for accepted records that did not change while in
+      // flight. The ones the server refused are in the reply, handled below.
       for (let i = 0; i < pushed.length; i++) {
         const sent = pushed[i];
         const name = collections[i];
+        const key = `${name}:${sent.id}`;
+        if (returned.has(key)) continue;
         const current = await db.coll(name).get(sent.id);
         if (current && current.updatedAt === sent.updatedAt) {
-          await db.outbox.delete(`${name}:${sent.id}`);
+          await db.outbox.delete(key);
+        } else if (name === "notes") {
+          // Edited again meanwhile: those edits start from what was just accepted.
+          const entry = await db.outbox.get(key);
+          if (entry && (entry.base?.updatedAt ?? -1) < sent.updatedAt) {
+            await db.outbox.put({ ...entry, base: sent as Note, sent: [] });
+          }
         }
       }
 
@@ -97,12 +173,19 @@ export async function syncOnce(db: NookDB, transport: Transport = httpTransport)
         const pending = await db.outbox.bulkGet(keys);
         const accept: AnyRecord[] = [];
         const settled: string[] = [];
-        incoming.forEach((record, i) => {
+        for (const [i, record] of incoming.entries()) {
           const local = locals[i];
-          if (pending[i] && local && local.updatedAt > record.updatedAt) return;
+          const entry = pending[i];
+          if (name === "notes" && entry && local) {
+            const copy = await receiveNote(db, entry, local as Note, record as Note);
+            if (copy) conflicts.push(copy.title);
+            pulledTotal++;
+            continue;
+          }
+          if (entry && local && local.updatedAt > record.updatedAt) continue;
           accept.push(record);
-          if (pending[i]) settled.push(keys[i]);
-        });
+          if (entry) settled.push(keys[i]);
+        }
         await (table as unknown as { bulkPut(r: AnyRecord[]): Promise<unknown> }).bulkPut(accept);
         await db.outbox.bulkDelete(settled);
         pulledTotal += accept.length;
@@ -117,5 +200,5 @@ export async function syncOnce(db: NookDB, transport: Transport = httpTransport)
     if (!response.more && pushed.length === 0) break;
   }
 
-  return { pushed: pushedTotal, pulled: pulledTotal };
+  return { pushed: pushedTotal, pulled: pulledTotal, conflicts };
 }
