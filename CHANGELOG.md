@@ -29,7 +29,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer.
+- Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.
 - Tags can be edited with the keyboard and on touch screens: choose a tag in the sidebar, then the button next to the "Tags" heading. Previously this needed a double-click or right-click.

@@ -45,8 +45,10 @@ test("focus follows a review session", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: /^Again/ })).toBeFocused();
 
+  // Enter on a rating gives that rating. Anywhere else it means Good, which would leave this card in learning.
   await press(page.getByRole("button", { name: /^Easy/ }));
   await expect(question).toHaveText("Capital of Ghana");
+  await expect(page.getByText("Left: 1 new, 0 learning, 0 due")).toBeAttached();
   await expect(question).toBeFocused();
 
   // Enter on a button presses it, though Enter elsewhere shows the answer.

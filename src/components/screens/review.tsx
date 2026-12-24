@@ -141,8 +141,8 @@ function ReviewSession() {
       if (ignoreForPageShortcuts(e.target)) return;
       const action = reviewShortcut(e, revealed);
       if (!action) return;
-      // Space and Enter also press buttons and follow links, such as Undo or one in the question.
-      if (action.type === "reveal" && onOtherControl(e.target, showButton.current)) return;
+      // Space and Enter also press buttons and follow links: a rating, Undo, or a link in the card.
+      if ((e.key === " " || e.key === "Enter") && onOtherControl(e.target, showButton.current)) return;
       e.preventDefault();
       if (action.type === "reveal") setRevealed(true);
       else if (action.type === "rate") void rate(action.rating);
