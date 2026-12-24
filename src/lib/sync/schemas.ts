@@ -114,6 +114,21 @@ export const attachmentSchema = z.object({
   height: pixels,
 });
 
+/** NUL characters are dropped because Postgres cannot store them. */
+const versionText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .transform((s) => s.replaceAll("\0", ""));
+
+export const noteVersionSchema = z.object({
+  ...syncFields,
+  noteId: id,
+  title: versionText(500),
+  content: versionText(1_000_000),
+  savedAt: ts,
+});
+
 export const collectionSchemas = {
   notebooks: notebookSchema,
   notes: noteSchema,
@@ -124,6 +139,7 @@ export const collectionSchemas = {
   reviewLogs: reviewLogSchema,
   bookmarks: bookmarkSchema,
   attachments: attachmentSchema,
+  noteVersions: noteVersionSchema,
 } satisfies Record<CollectionName, z.ZodType>;
 
 /** Most records a client may push in one request, across all collections. */

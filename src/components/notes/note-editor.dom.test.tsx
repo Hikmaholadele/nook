@@ -103,3 +103,22 @@ it("saves words typed while an autosave was running, when the note is closed rig
   act(() => root.render(null));
   await settle(async () => expect((await db.notes.get(id))?.content).toBe("draft one two"));
 });
+
+it("restores an earlier version, saving what was still being typed first", async () => {
+  const long = "word ".repeat(60);
+  const id = await open(long);
+  type("short");
+  await settle(async () => expect(await db.noteVersions.where("noteId").equals(id).count()).toBe(1));
+  type("short, unsaved");
+  const button = (name: string) =>
+    [...container.querySelectorAll("button")].find((b) => (b.ariaLabel ?? b.textContent) === name)!;
+  act(() => button("Version history").click());
+  await settle(() => expect(button("Restore this version")).toBeTruthy());
+  await act(async () => button("Restore this version").click());
+  await settle(async () => {
+    expect((await db.notes.get(id))?.content).toBe(long);
+    expect(area().value).toBe(long);
+  });
+  const kept = (await db.noteVersions.where("noteId").equals(id).toArray()).map((v) => v.content);
+  expect(kept.sort()).toEqual(["short, unsaved", long]);
+});

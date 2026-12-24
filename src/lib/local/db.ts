@@ -8,6 +8,7 @@ import type {
   Deck,
   Note,
   NoteTag,
+  NoteVersion,
   Notebook,
   ReviewLog,
   Tag,
@@ -62,6 +63,7 @@ export class NookDB extends Dexie {
   reviewLogs!: EntityTable<ReviewLog, "id">;
   bookmarks!: EntityTable<Bookmark, "id">;
   attachments!: EntityTable<Attachment, "id">;
+  noteVersions!: EntityTable<NoteVersion, "id">;
   files!: EntityTable<FileEntry, "id">;
   outbox!: EntityTable<OutboxEntry, "key">;
   meta!: EntityTable<MetaEntry, "key">;
@@ -84,6 +86,10 @@ export class NookDB extends Dexie {
       .stores({ attachments: "id", files: "id, uploaded" })
       // The previous version of the app skipped over attachments other devices
       // had already synced, so pull everything once more.
+      .upgrade((tx) => tx.table("meta").delete("cursor"));
+    this.version(3)
+      .stores({ noteVersions: "id, noteId, [noteId+createdAt]" })
+      // As above, for versions synced by other devices.
       .upgrade((tx) => tx.table("meta").delete("cursor"));
   }
 

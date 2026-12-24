@@ -34,6 +34,8 @@ export interface Note extends SyncFields {
   archived: boolean;
 }
 
+export type NoteText = Pick<Note, "title" | "content">;
+
 export interface Tag extends SyncFields {
   name: string;
   color: string;
@@ -128,6 +130,18 @@ export interface Attachment extends SyncFields {
   height: number;
 }
 
+/**
+ * Earlier text of a note, kept so it can be read or brought back (see
+ * `note-versions.ts`). Never edited; a deleted version has its text cleared.
+ * `createdAt` is when it was put aside, `savedAt` when that text was written.
+ */
+export interface NoteVersion extends SyncFields {
+  noteId: string;
+  title: string;
+  content: string;
+  savedAt: number;
+}
+
 export interface Collections {
   notebooks: Notebook;
   notes: Note;
@@ -138,6 +152,7 @@ export interface Collections {
   reviewLogs: ReviewLog;
   bookmarks: Bookmark;
   attachments: Attachment;
+  noteVersions: NoteVersion;
 }
 
 export type CollectionName = keyof Collections;
@@ -152,6 +167,7 @@ export const COLLECTIONS: CollectionName[] = [
   "reviewLogs",
   "bookmarks",
   "attachments",
+  "noteVersions",
 ];
 
 export type AnyRecord = Collections[CollectionName];

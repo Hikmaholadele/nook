@@ -23,6 +23,25 @@ test("a note is saved as you type and can be found by searching", async ({ page 
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Photosynthesis");
 });
 
+test("an earlier version of a note can be restored", async ({ page }) => {
+  const draft = Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1} of the draft.`).join("\n");
+  await writeNote(page, "Essay", draft);
+  const content = page.getByRole("textbox", { name: "Note content" });
+  await expect(noteInList(page, "Essay")).toContainText("Paragraph 1");
+  await content.fill("Starting over.");
+  await expect(noteInList(page, "Essay")).toContainText("Starting over.");
+
+  await page.getByRole("button", { name: "Version history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Version history" });
+  await expect(dialog.getByRole("deletion")).toHaveCount(20);
+  await expect(dialog.getByRole("insertion")).toHaveText(/Starting over\./);
+  await dialog.getByRole("button", { name: "Restore this version" }).click();
+  await expect(content).toHaveValue(draft);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(content).toHaveValue("Starting over.");
+});
+
 test("a trashed note can be brought back, by undo or from the trash", async ({ page }) => {
   await writeNote(page, "Shopping", "Milk");
 

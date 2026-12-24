@@ -211,6 +211,19 @@ export const attachments = pgTable(
   syncIndexes("attachments"),
 );
 
+/** Earlier texts of notes. Written once; deleting one clears its text. */
+export const noteVersions = pgTable(
+  "note_versions",
+  {
+    ...syncColumns(),
+    noteId: text("note_id").notNull(),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    savedAt: ms("saved_at").notNull(),
+  },
+  syncIndexes("note_versions"),
+);
+
 const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
 
 /**
@@ -241,4 +254,5 @@ export const syncedTables = {
   reviewLogs,
   bookmarks,
   attachments,
+  noteVersions,
 };

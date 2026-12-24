@@ -14,6 +14,7 @@ import {
   Download,
   Eye,
   Heading2,
+  History,
   ImagePlus,
   Italic,
   Link2,
@@ -35,7 +36,6 @@ import {
   restoreNote,
   saveNoteText,
   setNoteTags,
-  type NoteText,
 } from "@/lib/actions";
 import { IMAGE_TYPES, ImageError, prepareImage, type PreparedImage } from "@/lib/attachments/image";
 import { attachmentMarkdown } from "@/lib/attachments/refs";
@@ -45,7 +45,7 @@ import { extractCards } from "@/lib/cards/extract";
 import { setTaskChecked } from "@/lib/markdown/tasks";
 import { editorShortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
 import { update } from "@/lib/local/repo";
-import type { Note } from "@/lib/model";
+import type { Note, NoteText } from "@/lib/model";
 import { mapOffset } from "@/lib/sync/text-merge";
 import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
 import { useDb } from "../app-provider";
@@ -55,6 +55,7 @@ import { useToast } from "../toast";
 import { Button, IconButton, Modal, Spinner, TagDot, cn } from "../ui";
 import { NoteImages } from "./note-images";
 import type { NotesData } from "./use-notes-data";
+import { VersionHistory } from "./version-history";
 
 type Mode = "write" | "preview" | "split";
 
@@ -92,6 +93,7 @@ export function NoteEditor({
     typeof window !== "undefined" ? ((localStorage.getItem("nook:editor-mode") as Mode) ?? "write") : "write",
   );
   const [cardsOpen, setCardsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const dirty = useRef(false);
   const mounted = useRef(false);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -213,7 +215,7 @@ export function NoteEditor({
       if (!mounted.current) {
         // The person moved on to another note while the image was processed.
         const saved = await db.notes.get(note.id);
-        if (saved) await update(db, "notes", note.id, { content: `${saved.content}\n\n${text}`.trimStart() });
+        if (saved) await saveNoteText(db, note.id, saved, { title: saved.title, content: `${saved.content}\n\n${text}`.trimStart() });
         return;
       }
       const latest = lastPending.current;
@@ -409,7 +411,7 @@ export function NoteEditor({
           aria-label="Notebook"
           value={note.notebookId ?? ""}
           onChange={(e) => void update(db, "notes", note.id, { notebookId: e.target.value || null })}
-          className="h-8 max-w-[10rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm text-muted hover:border-border"
+          className="h-8 min-w-0 max-w-[10rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm text-muted hover:border-border"
         >
           <option value="">Unfiled</option>
           {data.notebooks.map((n) => (
@@ -418,7 +420,7 @@ export function NoteEditor({
             </option>
           ))}
         </select>
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <div className="mr-1 hidden rounded-lg border border-border p-0.5 sm:flex" role="group" aria-label="Editor mode">
             {([
               ["write", PenLine, "Write"],
@@ -458,6 +460,11 @@ export function NoteEditor({
           <IconButton label="Download as Markdown" onClick={() => void exportMarkdown()}>
             <Download size={16} />
           </IconButton>
+          {!inTrash && (
+            <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
+              <History size={16} />
+            </IconButton>
+          )}
           {!inTrash && (
             <IconButton
               label="Move to trash"
@@ -586,6 +593,13 @@ export function NoteEditor({
         <span className="ml-auto">Edited {relativeTime(note.updatedAt)}</span>
       </div>
 
+      <VersionHistory
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        noteId={note.id}
+        text={{ title, content }}
+        onSave={saveNow}
+      />
       <MakeCardsDialog open={cardsOpen} onClose={() => setCardsOpen(false)} note={{ ...note, title, content }} onSave={saveNow} />
     </div>
   );

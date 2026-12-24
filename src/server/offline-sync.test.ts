@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { NookDB } from "@/lib/local/db";
 import { live, remove, save, update } from "@/lib/local/repo";
-import { saveNoteText } from "@/lib/actions";
+import { deleteNote, emptyTrash, saveNoteText } from "@/lib/actions";
+import { restoreText, versionsOf } from "@/lib/note-versions";
 import { syncFields, type Note } from "@/lib/model";
 import { syncOnce, type Transport } from "@/lib/sync/client";
 import { syncRequestSchema } from "@/lib/sync/schemas";
@@ -227,5 +228,40 @@ describe("edits to one note on two devices", () => {
     await syncOnce(b, old);
     await syncOnce(a, transport);
     expect((await a.notes.get(id))?.content).toBe("from an old client");
+  });
+});
+
+describe("version history", () => {
+  it("reaches other devices, and is erased there when the trash is emptied", async () => {
+    const laptop = device();
+    const phone = device();
+    const [note] = await save(laptop, "notes", { ...newNote("Essay"), createdAt: 1 });
+    await saveNoteText(laptop, note.id, note, { title: "Essay", content: "Rewritten" });
+    await syncOnce(laptop, transport);
+    await syncOnce(phone, transport);
+
+    const [version] = await versionsOf(phone, note.id);
+    expect(version).toMatchObject({ title: "Essay", content: "# Essay", savedAt: note.updatedAt });
+    await restoreText(phone, note.id, version);
+    await syncOnce(phone, transport);
+    await syncOnce(laptop, transport);
+    expect((await laptop.notes.get(note.id))?.content).toBe("# Essay");
+    expect(await versionsOf(laptop, note.id)).toHaveLength(2);
+
+    await deleteNote(laptop, note.id);
+    await emptyTrash(laptop);
+    await syncOnce(laptop, transport);
+    await syncOnce(phone, transport);
+    const left = await phone.noteVersions.where("noteId").equals(note.id).toArray();
+    expect(left.map((v) => v.content + v.title)).toEqual(["", ""]);
+  });
+
+  it("accepts text with characters Postgres cannot store", async () => {
+    const laptop = device();
+    const phone = device();
+    await save(laptop, "noteVersions", { ...syncFields(), noteId: "nul", title: "", content: "a\0b", savedAt: 1 });
+    await syncOnce(laptop, transport);
+    await syncOnce(phone, transport);
+    expect((await versionsOf(phone, "nul")).map((v) => v.content)).toEqual(["ab"]);
   });
 });
