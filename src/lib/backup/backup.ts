@@ -24,13 +24,29 @@ const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   version: z.number().int().min(1).max(BACKUP_VERSION),
   exportedAt: z.string(),
-  data: z.object(
-    Object.fromEntries(
-      Object.entries(collectionSchemas).map(([k, s]) => [k, z.array(s).default([])]),
-    ) as { [K in CollectionName]: z.ZodDefault<z.ZodArray<(typeof collectionSchemas)[K]>> },
-  ),
-  files: z.record(z.string(), z.base64()).optional(),
+  // Records and files are checked one by one, so a damaged one does not cost the rest.
+  data: z.record(z.string(), z.array(z.unknown())),
+  files: z.record(z.string(), z.unknown()).optional(),
 });
+
+const base64 = z.base64();
+
+/** A backup read from a file, with the number of items in it that were damaged and left out. */
+export type ParsedBackup = Backup & { damaged: number };
+
+/**
+ * Checks one record, or returns null if it is damaged. One that is only longer
+ * than the server accepts is fine: it was on the device when the backup was
+ * made, and stays on the device again.
+ */
+function parseRecord(name: CollectionName, raw: unknown): AnyRecord | null {
+  const parsed = collectionSchemas[name].safeParse(raw);
+  if (parsed.success) return parsed.data as AnyRecord;
+  const onlyTooLong = parsed.error.issues.every(
+    (issue) => issue.code === "too_big" && (issue.origin === "string" || issue.origin === "array"),
+  );
+  return onlyTooLong ? (raw as AnyRecord) : null;
+}
 
 /** Everything in the local database, including images and soft-deleted records. */
 export async function createBackup(db: NookDB, now = new Date()): Promise<Backup> {
@@ -56,7 +72,7 @@ function fromBase64(text: string): ArrayBuffer {
 
 export class BackupError extends Error {}
 
-export function parseBackup(json: string): Backup {
+export function parseBackup(json: string): ParsedBackup {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -67,7 +83,23 @@ export function parseBackup(json: string): Backup {
   if (!parsed.success) {
     throw new BackupError("This file is not a Nook backup, or it is from a newer version of Nook.");
   }
-  return parsed.data as Backup;
+  const data = {} as Backup["data"];
+  const files: Record<string, string> = {};
+  let read = 0;
+  let damaged = 0;
+  for (const name of COLLECTIONS) {
+    const raw = parsed.data.data[name] ?? [];
+    data[name] = raw.flatMap((r) => parseRecord(name, r) ?? []);
+    read += data[name].length;
+    damaged += raw.length - data[name].length;
+  }
+  for (const [id, raw] of Object.entries(parsed.data.files ?? {})) {
+    const file = base64.safeParse(raw);
+    if (file.success) files[id] = file.data;
+    else damaged++;
+  }
+  if (read === 0 && damaged > 0) throw new BackupError("Nothing in this backup could be read. The file may be damaged.");
+  return { ...parsed.data, data, files, damaged };
 }
 
 export interface RestoreSummary {
@@ -80,9 +112,16 @@ export interface RestoreSummary {
  * Restores a backup by merging it into the current data: records missing
  * locally are added, and records newer in the backup replace older local
  * ones. Nothing newer is overwritten, so restoring is always safe. Restored
- * records are queued to sync to the server.
+ * records are queued to sync with the dates they had, so the same goes for
+ * newer copies on the server that this device has not received yet.
+ * All or nothing: if storing fails halfway, no part of the backup is kept.
  */
 export async function restoreBackup(db: NookDB, backup: Backup): Promise<RestoreSummary> {
+  const tables = COLLECTIONS.map((name) => db.coll(name));
+  return db.transaction("rw", [...tables, db.files, db.outbox], () => mergeBackup(db, backup));
+}
+
+async function mergeBackup(db: NookDB, backup: Backup): Promise<RestoreSummary> {
   const summary: RestoreSummary = { added: 0, updated: 0, skipped: 0 };
   for (const name of COLLECTIONS) {
     const incoming = backup.data[name] ?? [];
@@ -99,7 +138,7 @@ export async function restoreBackup(db: NookDB, backup: Backup): Promise<Restore
       }
       toSave.push(record);
     });
-    if (toSave.length > 0) await save(db, name, toSave as never);
+    if (toSave.length > 0) await save(db, name, toSave as never, { keepDates: true });
   }
   await restoreFiles(db, backup.files ?? {});
   return summary;
