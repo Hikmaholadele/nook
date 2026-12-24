@@ -5,7 +5,7 @@
  */
 
 /** Lines [aStart, aEnd) of the old text became lines [bStart, bEnd) of the new one. */
-interface Hunk {
+export interface Hunk {
   aStart: number;
   aEnd: number;
   bStart: number;
@@ -19,7 +19,7 @@ interface Hunk {
 const MAX_EDITS = 1_000;
 
 /** The changed line ranges between two texts, in order (Myers' algorithm). */
-function diffLines(a: string[], b: string[]): Hunk[] {
+export function diffLines(a: string[], b: string[]): Hunk[] {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;

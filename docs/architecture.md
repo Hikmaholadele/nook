@@ -30,6 +30,7 @@ All synced records share bookkeeping fields: a client-generated UUID `id`, `crea
 | `reviewLogs` | One row per answer, append-only | `cardId` → card |
 | `bookmarks` | Saved links | `notebookId` → notebook |
 | `attachments` | Image details (name, type, size, dimensions) | referred to from Markdown as `attachment:<id>` |
+| `noteVersions` | Earlier texts of notes | `noteId` → note |
 
 Cloze cards are stored as ordinary front/back cards: `src/lib/cards/cloze.ts` expands `{{cN::answer}}` text into one card per cloze number when the cards are created, so review, search, sync and backup need no special cases. Editing one generated card does not change its siblings.
 
@@ -78,6 +79,15 @@ Clients that send no `noteBases` (an app shell cached before this existed) get p
 
 The protocol is covered by integration tests that run two simulated browsers (fake IndexedDB) against the real server logic on PGlite: offline edits, concurrent edits, merges and conflict copies, lost replies, newer-unsent edits, deletes, idempotency and paging.
 
+## Version history
+
+Earlier texts of a note are `noteVersions` records (`src/lib/note-versions.ts`). They sync, back up and work offline like everything else, and are never edited, so they need no merging.
+
+- **Keeping**: `saveNoteText()`, the one way text gets into an existing note, passes the text it is about to replace to `keepVersion()` in the same transaction. That text is kept if the note's last version is at least ten minutes old, or if the edit removes 200 characters or more at once. A new note starts its first ten minutes when it is created.
+- **Limits**: 50 versions and 2 million characters per note. Past either, the version closest in time to the one before it is dropped, so a long history thins out instead of losing its beginning.
+- **Restoring** writes the old text as a new edit, after putting the current text into the history whatever its age.
+- **Deleting** clears the text and leaves a tombstone. Emptying the trash deletes the history of every emptied note, including versions that arrived from another device later.
+
 ## Images
 
 An image has two parts: an `attachments` record, which syncs like any other, and its bytes, which never change once stored under an id. Keeping the bytes out of `/api/sync` keeps pulls small and within the request and response limits of serverless hosts.
@@ -86,7 +96,7 @@ An image has two parts: an `attachments` record, which syncs like any other, and
 - **On the device**: bytes live in the IndexedDB table `files`, written in the same transaction as the record, with an `uploaded` flag. Notes refer to an image with ordinary Markdown, `![alt](attachment:<id>)`, and the preview shows it from the local copy.
 - **Transfer** (`src/lib/attachments/transfer.ts`): after each record sync the device uploads files the server lacks (`PUT /api/attachments/<id>`) and downloads files it lacks (`GET`). A record can reach another device before its file; the preview says so and the next sync fetches it. A refused upload (storage full, for example) stays queued and is reported in Settings without holding up notes.
 - **On the server** (`src/server/attachments.ts`): bytes are stored in the Postgres table `attachment_files`, keyed by account and id, so no extra storage service is needed. Uploads take the same per-user lock as sync to enforce the 50 MB account limit.
-- **Deleting**: images are removed when no note (including trash) or card refers to them, either when the trash is emptied or from Settings. Outside the notes being emptied, images younger than a day are kept, because the edit that uses them may not have synced yet. The record's tombstone frees the file on the server and on other devices, and stops a late upload from bringing it back.
+- **Deleting**: images are removed when no note (including trash), earlier version of a note or card refers to them, either when the trash is emptied or from Settings. Outside the notes being emptied, images younger than a day are kept, because the edit that uses them may not have synced yet. The record's tombstone frees the file on the server and on other devices, and stops a late upload from bringing it back.
 
 ## Offline strategy
 

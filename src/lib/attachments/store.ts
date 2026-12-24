@@ -28,7 +28,8 @@ export async function addAttachments(
 }
 
 /**
- * Deletes images that no note (trash included) or card refers to any more.
+ * Deletes images that no note (trash included), earlier version of a note or
+ * card refers to any more.
  * Recent ones are kept unless they are in `skipGrace`. Returns how many were
  * deleted.
  */
@@ -40,6 +41,7 @@ export async function removeUnusedAttachments(
   if (attachments.length === 0) return 0;
   const used = new Set<string>();
   await db.notes.each((n) => attachmentIds(n.content).forEach((id) => used.add(id)));
+  await db.noteVersions.each((v) => attachmentIds(v.content).forEach((id) => used.add(id)));
   await db.cards.each((c) => {
     if (c.deletedAt === null) attachmentIds(`${c.front}\n${c.back}`).forEach((id) => used.add(id));
   });

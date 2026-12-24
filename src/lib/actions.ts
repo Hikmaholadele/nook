@@ -10,12 +10,14 @@ import {
   type Card,
   type Deck,
   type Note,
+  type NoteText,
   type Notebook,
   type Rating,
   type ReviewLog,
   type Tag,
 } from "./model";
 import { mergeNote } from "./sync/note-merge";
+import { eraseHistory, keepVersion } from "./note-versions";
 import { planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
 import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
@@ -23,8 +25,6 @@ import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from 
  * Domain operations. UI components call these rather than writing records
  * directly, so the rules (cascades, tag links, scheduling) live in one place.
  */
-
-export type NoteText = Pick<Note, "title" | "content">;
 
 export async function createNote(
   db: NookDB,
@@ -45,6 +45,7 @@ export async function createNote(
  * Saves text typed in the editor. `base` is the text the typing started from:
  * if the stored note has changed since (a sync brought in edits from another
  * device), the two are merged instead of the older text being written back.
+ * The replaced text may be kept as an earlier version (see note-versions.ts).
  * Returns the text now stored, and whether a conflict copy had to be made.
  */
 export async function saveNoteText(
@@ -53,13 +54,14 @@ export async function saveNoteText(
   base: NoteText,
   next: NoteText,
 ): Promise<(NoteText & { conflict: boolean }) | undefined> {
-  return db.transaction("rw", db.notes, db.outbox, async () => {
+  return db.transaction("rw", db.notes, db.noteVersions, db.outbox, async () => {
     const current = await db.notes.get(noteId);
     if (!current) return undefined;
     const typed: Note = { ...current, ...next, updatedAt: Math.max(Date.now(), current.updatedAt) };
     const { note, copy } = mergeNote({ ...current, ...base }, typed, current);
     if (copy) await save(db, "notes", copy);
     if (note.title !== current.title || note.content !== current.content) {
+      await keepVersion(db, current, note);
       await save(db, "notes", { ...current, title: note.title, content: note.content });
     }
     return { title: note.title, content: note.content, conflict: copy !== null };
@@ -185,14 +187,19 @@ export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
 /**
  * Empties the trash. Deletes must stay as tombstones so they sync, so this
  * clears the notes' text; trash views hide notes that are deleted and empty.
- * Images that only those notes used go too.
+ * Their earlier versions, and images that only those notes used, go too.
  */
 export async function emptyTrash(db: NookDB): Promise<number> {
   const trashed = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
   const links = await db.noteTags.where("noteId").anyOf(trashed.map((n) => n.id)).primaryKeys();
   await remove(db, "noteTags", links);
   if (trashed.length) await save(db, "notes", trashed.map((n) => ({ ...n, title: "", content: "" })));
-  await removeUnusedAttachments(db, { skipGrace: new Set(trashed.flatMap((n) => attachmentIds(n.content))) });
+  // Every emptied note, not just these: a version may have synced in from another device since.
+  const emptied = (await db.notes.toArray()).filter(isPurged);
+  const erased = await eraseHistory(db, emptied.map((n) => n.id));
+  await removeUnusedAttachments(db, {
+    skipGrace: new Set([...trashed, ...erased].flatMap((n) => attachmentIds(n.content))),
+  });
   return trashed.length;
 }
 

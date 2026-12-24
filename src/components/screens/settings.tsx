@@ -179,8 +179,8 @@ export function SettingsScreen() {
               <p className="font-medium">Images</p>
               <p className="text-muted">
                 {images.count} image{images.count === 1 ? "" : "s"}, {(images.bytes / 1_000_000).toFixed(1)} of{" "}
-                {MAX_ACCOUNT_IMAGE_BYTES / 1_000_000} MB. Images no longer used in any note or card can be removed a day after
-                they were added.
+                {MAX_ACCOUNT_IMAGE_BYTES / 1_000_000} MB. Images no longer used in any note, its version history or a card
+                can be removed a day after they were added.
               </p>
             </div>
             <Button onClick={() => void cleanUpImages()} disabled={busy !== null}>
@@ -279,7 +279,7 @@ export function SettingsScreen() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div className="text-sm">
               <p className="font-medium">Full backup (JSON)</p>
-              <p className="text-muted">Notes, images, notebooks, tags, decks, cards, review history and saved links.</p>
+              <p className="text-muted">Notes with their version history, images, notebooks, tags, decks, cards, review history and saved links.</p>
             </div>
             <Button aria-label="Download full backup (JSON)" onClick={() => void exportJson()} disabled={busy !== null}>
               {busy === "json" ? <Spinner /> : <Download size={15} />} Download

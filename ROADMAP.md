@@ -29,7 +29,7 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 ## Milestone 3: Depth
 
 - [x] Field-level merge for concurrent edits to the same note
-- [ ] Note version history
+- [x] Note version history
 - [x] Password reset by email
 - [ ] Email verification
 - [x] Rate limiting for authentication endpoints
