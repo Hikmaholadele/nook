@@ -144,3 +144,7 @@ With Cache Components on, Next.js hides a screen when you leave it instead of un
 ## Dialogs
 
 Every dialog except the command palette uses the `Modal` component in `src/components/ui.tsx`, built on the native `<dialog>` element opened with `showModal()`, so the browser handles the focus trap, Escape and the inert background. The dialog is named by its title. Because the content mounts before the dialog is shown, React's `autoFocus` has no effect inside it; mark the element that should receive focus on open with `data-autofocus` instead (the first field of a form, or the safe choice in a confirmation). Without one, the Close button gets focus. On close, focus returns to the element that opened the dialog when it is still on the page and enabled.
+
+When an action removes the control that was used, focus has to be moved on purpose, or a screen reader starts again at the top of the page. Lists whose items can be deleted or filtered away use `useListFocus` (`src/components/use-list-focus.ts`), which moves focus to the item that took the old one's place. The review screen moves it to the answer, then to the next question.
+
+`e2e/accessibility.spec.ts` checks every screen and dialog in both themes with axe, against the WCAG 2.2 A and AA rules. Add new screens and dialogs there. Automated rules find only part of the problems, so anything that opens, closes or removes a control also gets a test in `e2e/keyboard.spec.ts`.

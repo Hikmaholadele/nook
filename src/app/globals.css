@@ -14,6 +14,7 @@
   --accent-fg: #ffffff;
   --accent-soft: #e3f1ef;
   --danger: #b42318;
+  --danger-fg: #ffffff;
   --danger-soft: #fdecea;
   --warning: #b45309;
   --success: #15803d;
@@ -33,6 +34,7 @@
   --accent-fg: #0b1513;
   --accent-soft: #15302d;
   --danger: #f97066;
+  --danger-fg: #2b0b08;
   --danger-soft: #3a1714;
   --warning: #f59e0b;
   --success: #4ade80;
@@ -52,6 +54,7 @@
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
+  --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft);
   --color-warning: var(--warning);
   --color-success: var(--success);
@@ -136,7 +139,7 @@ body {
 
 mark {
   background: rgb(250 204 21 / 0.35);
-  color: inherit;
+  color: var(--fg);
   border-radius: 2px;
 }
 

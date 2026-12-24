@@ -25,6 +25,8 @@ const KIND_META: Record<SearchKind, { label: string; icon: typeof FileText }> = 
   card: { label: "Cards", icon: Brain },
 };
 
+const countResults = (n: number) => (n === 0 ? "No results" : `${n} result${n === 1 ? "" : "s"}`);
+
 /** Wraps matched terms in <mark>. */
 function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (terms.length === 0) return <>{text}</>;
@@ -146,6 +148,11 @@ function SearchView() {
         )}
       </div>
 
+      {/* Always on the page: screen readers only announce changes to text that was already there. */}
+      <p role="status" className="sr-only">
+        {ready && query.trim() ? countResults(hits.length) : ""}
+      </p>
+
       {!ready ? (
         <div className="flex justify-center p-10">
           <Spinner />
@@ -175,8 +182,8 @@ function SearchView() {
         </EmptyState>
       ) : (
         <>
-          <p className="mt-5 text-xs text-muted" aria-live="polite">
-            {hits.length} result{hits.length === 1 ? "" : "s"}
+          <p className="mt-5 text-xs text-muted" aria-hidden="true">
+            {countResults(hits.length)}
           </p>
           <ul className="mt-2 space-y-2">
             {hits.map((h) => {

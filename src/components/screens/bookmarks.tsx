@@ -2,9 +2,10 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useRef, useState } from "react";
 import { Bookmark as BookmarkIcon, Check, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
+import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
 import { Badge, Button, EmptyState, IconButton, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
 import { isSafeUrl, normaliseUrl, saveBookmark } from "@/lib/actions";
@@ -33,6 +34,8 @@ function Bookmarks() {
   const [tag, setTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Bookmark | "new" | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { list, listProps } = useListFocus(heading);
 
   const bookmarks = useLiveQuery(
     () => db.bookmarks.filter((b) => b.deletedAt === null).reverse().sortBy("createdAt"),
@@ -76,7 +79,7 @@ function Bookmarks() {
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-8 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-3xl tracking-tight">Saved</h1>
+          <h1 ref={heading} tabIndex={-1} className="font-serif text-3xl tracking-tight outline-none">Saved</h1>
           <p className="mt-1 text-sm text-muted">Articles, videos and references worth coming back to.</p>
         </div>
         <Button variant="primary" onClick={() => setEditing("new")}>
@@ -106,6 +109,7 @@ function Bookmarks() {
             <button
               key={t}
               type="button"
+              aria-pressed={tag === t}
               onClick={() => setTag(tag === t ? null : t)}
               className={cn(
                 "rounded-full border px-2.5 py-0.5 text-xs",
@@ -127,7 +131,7 @@ function Bookmarks() {
           {bookmarks.length ? "Try another filter." : "Save useful resources and keep a reading list next to your notes."}
         </EmptyState>
       ) : (
-        <ul className="mt-5 space-y-2">
+        <ul ref={list} {...listProps} className="mt-5 space-y-2">
           {visible.map((b) => {
             let host = b.url;
             try {
@@ -140,7 +144,7 @@ function Bookmarks() {
               <li key={b.id} className="group flex items-start gap-3 rounded-xl border border-border bg-surface p-4">
                 <button
                   type="button"
-                  aria-label={b.read ? "Mark as unread" : "Mark as read"}
+                  aria-label={`Mark ${b.title} as ${b.read ? "unread" : "read"}`}
                   title={b.read ? "Mark as unread" : "Mark as read"}
                   onClick={() => void update(db, "bookmarks", b.id, { read: !b.read })}
                   className={cn(
@@ -172,15 +176,15 @@ function Bookmarks() {
                 </div>
                 <div className="flex shrink-0 gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
                   {safe && (
-                    <a href={b.url} target="_blank" rel="noopener noreferrer nofollow" aria-label="Open link" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
+                    <a href={b.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open ${b.title}`} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
                       <ExternalLink size={15} />
                     </a>
                   )}
-                  <IconButton label="Edit" onClick={() => setEditing(b)}>
+                  <IconButton label={`Edit ${b.title}`} onClick={() => setEditing(b)}>
                     <Pencil size={15} />
                   </IconButton>
                   <IconButton
-                    label="Delete"
+                    label={`Delete ${b.title}`}
                     onClick={async () => {
                       await remove(db, "bookmarks", [b.id]);
                       notify("Link deleted.", { action: { label: "Undo", run: () => void update(db, "bookmarks", b.id, { deletedAt: null }) } });

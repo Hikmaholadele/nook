@@ -135,19 +135,22 @@ export function StudyScreen() {
                       </span>
                     </div>
                     <div className="mt-4 flex gap-2">
-                      <Link
-                        href={`/app/study/review?deck=${d.id}`}
-                        aria-disabled={deckDue === 0}
-                        className={
-                          deckDue === 0
-                            ? "pointer-events-none inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm text-muted opacity-60"
-                            : "inline-flex h-8 items-center rounded-lg bg-accent px-3 text-sm font-medium text-accent-fg hover:bg-accent-hover"
-                        }
-                      >
-                        {deckDue === 0 ? "All done" : "Study"}
-                      </Link>
+                      {deckDue === 0 ? (
+                        <span className="inline-flex h-8 items-center rounded-lg border border-dashed border-border px-3 text-sm text-muted">
+                          All done
+                        </span>
+                      ) : (
+                        <Link
+                          href={`/app/study/review?deck=${d.id}`}
+                          aria-label={`Study ${d.name}`}
+                          className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-sm font-medium text-accent-fg hover:bg-accent-hover"
+                        >
+                          Study
+                        </Link>
+                      )}
                       <Link
                         href={`/app/study/deck?id=${d.id}`}
+                        aria-label={`Cards in ${d.name}`}
                         className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-surface-2"
                       >
                         Cards

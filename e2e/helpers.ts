@@ -61,6 +61,9 @@ export async function secondDevice(
 
 export async function writeNote(page: Page, title: string, content: string) {
   await page.getByRole("button", { name: "New note" }).first().click();
+  // The note open before this one stays on the page until the new one is ready.
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Note content" })).toHaveValue("");
   await page.getByRole("textbox", { name: "Title" }).fill(title);
   await page.getByRole("textbox", { name: "Note content" }).fill(content);
   await expect(noteInList(page, title)).toBeVisible(); // the list shows what is saved

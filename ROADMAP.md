@@ -24,7 +24,8 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 - [x] Per-deck study limits and custom learning steps
 - [x] Import Markdown files and folders
 - [x] Keyboard shortcut reference sheet
-- [ ] Accessibility audit (screen reader pass, focus management in dialogs)
+- [x] Accessibility audit (automated checks of every screen, keyboard use, focus management)
+- [ ] Accessibility pass with real screen readers (NVDA, VoiceOver)
 
 ## Milestone 3: Depth
 

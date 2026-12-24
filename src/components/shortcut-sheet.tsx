@@ -59,7 +59,10 @@ export function ShortcutSheet({ open, onClose }: { open: boolean; onClose: () =>
   const mac = useMacKeys();
   return (
     <Modal open={open} onClose={onClose} title="Keyboard shortcuts" wide>
-      <ShortcutList mac={mac} />
+      {/* Nothing in the list takes focus, so without this it could not be scrolled with the keyboard everywhere. */}
+      <div role="group" aria-label="List of shortcuts" tabIndex={0} className="rounded-lg outline-offset-4">
+        <ShortcutList mac={mac} />
+      </div>
     </Modal>
   );
 }

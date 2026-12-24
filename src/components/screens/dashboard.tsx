@@ -105,7 +105,8 @@ export function Dashboard() {
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Today&apos;s review</h2>
             <span className="inline-flex items-center gap-1 text-xs text-muted" title="Day streak">
-              <Flame size={14} className={stats.streak > 0 ? "text-warning" : ""} /> {stats.streak}
+              <Flame size={14} className={stats.streak > 0 ? "text-warning" : ""} /> <span className="sr-only">Day streak: </span>
+              {stats.streak}
             </span>
           </div>
           <p className="mt-3 text-4xl font-semibold tabular-nums">{due}</p>
@@ -173,7 +174,7 @@ export function Dashboard() {
           )}
         </section>
 
-        <aside className="space-y-8">
+        <div className="space-y-8">
           {pinned.length > 0 && (
             <section>
               <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">Pinned</h2>
@@ -229,7 +230,7 @@ export function Dashboard() {
               />
             </section>
           )}
-        </aside>
+        </div>
       </div>
     </div>
   );

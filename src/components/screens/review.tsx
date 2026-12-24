@@ -31,6 +31,13 @@ const RATING_STYLE: Record<Rating, string> = {
   4: "border-border hover:bg-surface-2",
 };
 
+/** Whether a key was pressed on a button or link other than `own`. */
+function onOtherControl(target: EventTarget | null, own: HTMLElement | null): boolean {
+  const control = target instanceof Element ? target.closest("a, button, summary") : null;
+  // The link that led here can keep focus for a moment after its screen is hidden; it does not count.
+  return control !== null && control !== own && control.getClientRects().length > 0;
+}
+
 function ReviewSession() {
   const { db, settings } = useApp();
   const params = useSearchParams();
@@ -42,6 +49,13 @@ function ReviewSession() {
   const [history, setHistory] = useState<{ before: Card; logId: string | null }[]>([]);
   const [busy, setBusy] = useState(false);
   const shownAt = useRef(0);
+  const question = useRef<HTMLDivElement>(null);
+  const answer = useRef<HTMLDivElement>(null);
+  const done = useRef<HTMLHeadingElement>(null);
+  const showButton = useRef<HTMLButtonElement>(null);
+  /** Set by the person's own actions, so focus is not taken when the page opens. */
+  const moveFocus = useRef(false);
+  const started = useRef(false);
 
   const deck = deckId ? decks.find((d) => d.id === deckId) : undefined;
   const queue = useMemo(
@@ -52,7 +66,10 @@ function ReviewSession() {
   const currentId = current?.id;
   const revealed = revealedId !== null && revealedId === currentId;
   const setRevealed = useCallback(
-    (v: boolean) => setRevealedId(v && currentId ? currentId : null),
+    (v: boolean) => {
+      moveFocus.current = true;
+      setRevealedId(v && currentId ? currentId : null);
+    },
     [currentId],
   );
 
@@ -63,6 +80,8 @@ function ReviewSession() {
       setRevealedId(null);
       setAnswered(0);
       setHistory([]);
+      moveFocus.current = false;
+      started.current = false;
     },
     [deckId],
   );
@@ -70,6 +89,17 @@ function ReviewSession() {
   useEffect(() => {
     shownAt.current = performance.now();
   }, [currentId]);
+
+  // The buttons change with every step, and take focus with them when they go.
+  // Move it to what is new instead, so screen readers read out the answer, then
+  // the next question. The next card can arrive a moment after the answer is
+  // saved and replace the element focused first, hence the check for the body.
+  useEffect(() => {
+    if (moveFocus.current) started.current = true;
+    else if (!started.current || document.activeElement !== document.body) return;
+    moveFocus.current = false;
+    (revealed ? answer : currentId ? question : done).current?.focus({ preventScroll: true });
+  }, [currentId, revealed, answered]);
 
   // Each card follows its own deck's learning steps, also in an all-decks session.
   const currentDeck = current ? decks.find((d) => d.id === current.deckId) : undefined;
@@ -88,7 +118,9 @@ function ReviewSession() {
       setHistory((h) => [...h.slice(-19), { before, logId }]);
       setAnswered((n) => n + 1);
       // The last card left can come straight back; ask it again, answer hidden.
-      setRevealedId(null);
+      // Only this card: the next one may be on screen, and shown, by now.
+      setRevealedId((id) => (id === before.id ? null : id));
+      moveFocus.current = true;
       shownAt.current = performance.now();
       setBusy(false);
     },
@@ -99,6 +131,7 @@ function ReviewSession() {
     const last = history.at(-1);
     if (!last) return;
     await undoAnswer(db, last.before, last.logId);
+    moveFocus.current = true;
     setHistory((h) => h.slice(0, -1));
     setAnswered((n) => Math.max(0, n - 1));
   }, [history, db]);
@@ -108,6 +141,8 @@ function ReviewSession() {
       if (ignoreForPageShortcuts(e.target)) return;
       const action = reviewShortcut(e, revealed);
       if (!action) return;
+      // Space and Enter also press buttons and follow links: a rating, Undo, or a link in the card.
+      if ((e.key === " " || e.key === "Enter") && onOtherControl(e.target, showButton.current)) return;
       e.preventDefault();
       if (action.type === "reveal") setRevealed(true);
       else if (action.type === "rate") void rate(action.rating);
@@ -134,7 +169,10 @@ function ReviewSession() {
         <Link href="/app/study" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
           <ArrowLeft size={16} /> Study
         </Link>
-        <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">{deck?.name ?? "All decks"}</span>
+        <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium">
+          <span className="sr-only">Review: </span>
+          {deck?.name ?? "All decks"}
+        </h1>
         <Button size="sm" variant="ghost" onClick={() => void undo()} disabled={history.length === 0} title="Undo (Z)">
           <Undo2 size={14} /> Undo
         </Button>
@@ -143,7 +181,10 @@ function ReviewSession() {
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Session progress">
           <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress * 100}%` }} />
         </div>
-        <span className="tabular-nums" title="New · Learning · Due">
+        <span className="sr-only">
+          Left: {queue.counts.new} new, {queue.counts.learning} learning, {queue.counts.review} due
+        </span>
+        <span className="tabular-nums" title="New · Learning · Due" aria-hidden="true">
           <span className="text-blue-600 dark:text-blue-400">{queue.counts.new}</span> ·{" "}
           <span className="text-warning">{queue.counts.learning}</span> ·{" "}
           <span className="text-success">{queue.counts.review}</span>
@@ -155,7 +196,9 @@ function ReviewSession() {
           <div className="mb-4 rounded-2xl bg-accent-soft p-4 text-accent">
             <PartyPopper size={28} />
           </div>
-          <h1 className="text-xl font-semibold">{answered > 0 ? "Session complete" : "Nothing due right now"}</h1>
+          <h2 ref={done} tabIndex={-1} className="text-xl font-semibold outline-none">
+            {answered > 0 ? "Session complete" : "Nothing due right now"}
+          </h2>
           <p className="mt-2 max-w-sm text-sm text-muted">
             {answered > 0
               ? `You reviewed ${answered} card${answered === 1 ? "" : "s"}. Come back tomorrow to keep your streak going.`
@@ -173,11 +216,15 @@ function ReviewSession() {
               {current.lapses > 0 && <span>{current.lapses} lapse{current.lapses === 1 ? "" : "s"}</span>}
             </div>
             <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10">
-              <Markdown source={current.front} className="prose-nook text-center text-xl" />
+              <div ref={question} tabIndex={-1} role="group" aria-label="Question" className="outline-none">
+                <Markdown source={current.front} className="prose-nook text-center text-xl" />
+              </div>
               {revealed && (
                 <>
                   <hr className="my-6 border-border" />
-                  <Markdown source={current.back} className="prose-nook animate-flip-in text-center text-lg" />
+                  <div ref={answer} tabIndex={-1} role="group" aria-label="Answer" className="outline-none">
+                    <Markdown source={current.back} className="prose-nook animate-flip-in text-center text-lg" />
+                  </div>
                 </>
               )}
             </div>
@@ -185,7 +232,7 @@ function ReviewSession() {
 
           <div className="sticky bottom-16 mt-4 pb-2 md:bottom-0">
             {!revealed ? (
-              <Button variant="primary" className="h-12 w-full text-base" onClick={() => setRevealed(true)}>
+              <Button ref={showButton} variant="primary" className="h-12 w-full text-base" onClick={() => setRevealed(true)}>
                 Show answer <kbd className="ml-2 hidden rounded border border-white/30 px-1.5 text-xs sm:inline">Space</kbd>
               </Button>
             ) : (
