@@ -48,7 +48,7 @@ One endpoint, `POST /api/sync`, takes `{ cursor, changes, noteBases }` and retur
 **Client side** (`src/lib/sync/client.ts`)
 
 1. Every local write goes through `save()`, which updates the record and adds `collection:id` to an **outbox** in the same IndexedDB transaction, so a change can never be lost between the two.
-2. A sync sends the outbox records (batched under ~2 MB) together with the last **cursor**.
+2. A sync sends the outbox records (batched under ~2 MB) together with the last **cursor**. Records that fail the schema the server uses, such as a note over 1,000,000 characters, stay in the outbox and are reported in the sync status, so they do not hold up the rest.
 3. When the response arrives, outbox entries are cleared only for records that did not change again while the request was in flight.
 4. Incoming records are applied unless the device has an unsent edit that is newer. Notes with unsent edits are merged instead (see below).
 5. The loop repeats while the server reports `more` or the outbox still has entries.
@@ -57,12 +57,12 @@ Sync runs at startup, 1.5 s after local edits, when the browser comes back onlin
 
 **Server side** (`src/server/sync.ts`)
 
-1. Validates the body with zod; unknown fields (such as a forged `userId`) are stripped.
+1. Validates the body with zod; unknown fields (such as a forged `userId`) are stripped, and so are NUL characters in text, which Postgres cannot store.
 2. Takes a per-user transaction-scoped advisory lock, so one user's syncs are serialised and a pull can never skip a sequence number that commits later.
 3. Upserts each pushed record only if `excluded.updated_at > stored.updated_at` (last write wins). Every successful write takes a new value from the global `sync_seq` sequence.
 4. Refuses a pushed note whose edits started from a version that is no longer the stored one.
 5. Returns the stored winner for any pushed record that lost or was refused, so the device converges.
-6. Returns rows with `seq > cursor`, oldest first, capped per collection, and a new cursor. When a pull is truncated the cursor stops at the first row not sent, so paging never skips data.
+6. Returns rows with `seq > cursor`, oldest first across all collections, and a new cursor. A response holds at most 500 rows per collection and about 3 MB, because serverless hosts limit its size (4.5 MB on Vercel). When a pull is truncated the cursor stops at the last row sent, so paging never skips data.
 
 **Conflicts**: last write wins per record, by `updatedAt`. Local writes always increase `updatedAt` past the previous value. A delete is an update with `deletedAt` set, so it follows the same rule, and an edit made after a delete restores the record. This is predictable and sufficient for most of a single person's data across devices. Notes, where losing an edit hurts most, are merged.
 

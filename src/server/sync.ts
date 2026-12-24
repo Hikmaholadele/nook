@@ -9,6 +9,12 @@ import { syncedTables } from "./db/schema";
 
 /** Most records returned per collection in one pull. */
 export const PULL_LIMIT = 500;
+/**
+ * Rough size limit of one response. Vercel functions fail above 4.5 MB, which
+ * a few hundred long notes would pass well before PULL_LIMIT does. Leaves room
+ * for the largest single note.
+ */
+export const MAX_RESPONSE_BYTES = 3_000_000;
 
 type Row = Record<string, unknown> & { id: string; seq: number };
 
@@ -31,7 +37,7 @@ function toRecord(row: Row): Record<string, unknown> {
  * returned the same way, so the client can merge the two and push again.
  *
  * Pull: rows whose `seq` is above the client's cursor, oldest first, capped
- * per collection; `more` tells the client to call again.
+ * per collection and by total size; `more` tells the client to call again.
  *
  * The whole exchange runs in one transaction holding a per-user advisory
  * lock, so a user's writes are serialised and a pull never skips a sequence
@@ -43,9 +49,11 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
 
     const applied = new Map<CollectionName, Set<string>>();
-    const out: ChangeSet = {};
-    let more = false;
-    let cursor = req.cursor;
+    const out: Partial<Record<CollectionName, Record<string, unknown>[]>> = {};
+    const pulls: { name: CollectionName; row: Row; answered: boolean }[] = [];
+    /** Rows after this one were left out, so the client has to ask again. */
+    let cutoff = Infinity;
+    let bytes = 0;
 
     for (const name of COLLECTIONS) {
       const incoming = (req.changes[name] ?? []) as { id: string }[];
@@ -60,13 +68,13 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
       }
 
       const lost = incoming.map((r) => r.id).filter((id) => !won.has(id));
-      const records: Record<string, unknown>[] = [];
       if (lost.length > 0) {
         const rows = (await tx
           .select()
           .from(table)
           .where(and(eq(col(table, "userId"), userId), inArray(col(table, "id"), lost)))) as Row[];
-        records.push(...rows.map(toRecord));
+        out[name] = rows.map(toRecord);
+        bytes += byteSize(out[name]);
       }
 
       const pulled = (await tx
@@ -76,25 +84,37 @@ export async function syncForUser(userId: string, req: SyncRequest): Promise<Syn
         .orderBy(col(table, "seq"))
         .limit(PULL_LIMIT + 1)) as Row[];
       if (pulled.length > PULL_LIMIT) {
-        more = true;
         pulled.length = PULL_LIMIT;
+        cutoff = Math.min(cutoff, pulled[PULL_LIMIT - 1].seq);
       }
       const answered = new Set(incoming.map((r) => r.id));
-      for (const row of pulled) {
-        if (!answered.has(row.id)) records.push(toRecord(row));
-      }
-      if (records.length > 0) (out as Record<string, unknown[]>)[name] = records;
-
-      const last = pulled.at(-1);
-      if (last) cursor = Math.max(cursor, last.seq);
+      for (const row of pulled) pulls.push({ name, row, answered: answered.has(row.id) });
     }
 
-    // A truncated pull must not move the cursor past rows that were left out.
-    if (more) cursor = await safeCursor(tx as unknown as Database, userId, req.cursor);
+    // All collections share one sequence, so going through it in order and
+    // stopping anywhere never moves the cursor past a row that was left out.
+    let cursor = req.cursor;
+    pulls.sort((a, b) => a.row.seq - b.row.seq);
+    for (const { name, row, answered } of pulls) {
+      if (row.seq > cutoff) break;
+      if (!answered) {
+        const record = toRecord(row);
+        const size = byteSize(record);
+        if (bytes > 0 && bytes + size > MAX_RESPONSE_BYTES) {
+          cutoff = cursor;
+          break;
+        }
+        bytes += size;
+        (out[name] ??= []).push(record);
+      }
+      cursor = row.seq;
+    }
 
-    return { cursor, changes: out, more };
+    return { cursor, changes: out as ChangeSet, more: cutoff !== Infinity };
   });
 }
+
+const byteSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 function col(table: PgTable, key: string) {
   return (getTableColumns(table) as Record<string, ReturnType<typeof getTableColumns>[string]>)[key];
@@ -140,27 +160,4 @@ async function pushCollection(
     })
     .returning({ id: columns.id })) as { id: string }[];
   return new Set(rows.map((r) => r.id));
-}
-
-/**
- * When a pull is truncated, the next cursor must not pass any row that was
- * left out. Rows from all collections share one sequence, so take the first
- * PULL_LIMIT rows per collection and stop at the lowest "last row" among the
- * collections that were truncated.
- */
-async function safeCursor(tx: Database, userId: string, from: number): Promise<number> {
-  let safe = Number.MAX_SAFE_INTEGER;
-  for (const name of COLLECTIONS) {
-    const table = syncedTables[name] as unknown as PgTable;
-    const rows = (await tx
-      .select({ seq: col(table, "seq") })
-      .from(table)
-      .where(and(eq(col(table, "userId"), userId), gt(col(table, "seq"), from)))
-      .orderBy(col(table, "seq"))
-      .offset(PULL_LIMIT)
-      .limit(1)) as { seq: number }[];
-    // rows[0] is the first row NOT returned; everything below it was sent.
-    if (rows[0]) safe = Math.min(safe, rows[0].seq - 1);
-  }
-  return safe === Number.MAX_SAFE_INTEGER ? from : Math.max(from, safe);
 }

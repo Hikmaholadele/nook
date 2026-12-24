@@ -71,7 +71,7 @@ On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel
 ## Known limitations
 
 - **One database per environment.** Preview deployments share whatever `DATABASE_URL` they are given; use a separate database (for example a Neon branch) for previews if you want isolation.
-- **Request size.** Vercel functions accept bodies up to 4.5 MB. The sync client batches uploads under about 2 MB, so the only practical limit is a single note over roughly 1 MB of text, which the API rejects.
+- **Request size.** Vercel functions limit request and response bodies to 4.5 MB. Sync sends about 2 MB and returns about 3 MB at a time, so the only practical limit is a single note over 1,000,000 characters. Such a note stays on the device it was written on, and the sync status says so.
 - **Images live in Postgres.** Each account can store up to 50 MB of images, which counts towards the database size of your plan. The limit is `MAX_ACCOUNT_IMAGE_BYTES` in `src/lib/attachments/image.ts`.
 - **No email verification.** An account can be created with an address its owner does not control or mistyped, and a mistyped address cannot receive a reset link.
 - **Failed reset emails are only logged.** The page gives the same answer either way so it does not reveal which addresses have accounts. Look for "Could not send a password reset email" in the function logs.

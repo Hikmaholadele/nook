@@ -36,6 +36,8 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Settings buttons are named for what they do, so screen readers no longer hear two identical "Download" buttons: "Download full backup (JSON)", "Download notes as Markdown (zip)" and "Choose file to restore from backup" (the visible labels are unchanged).
 - The sync status button in the sidebar is announced once instead of twice.
 - The All / To read / Read filter on the Saved page is a group of toggle buttons that report which one is on, instead of tabs without tab panels.
+- Accounts with a lot of text can sync a new device. Previously a sync that had to return more than 4.5 MB at once failed every time; it is now split into parts. Uploads of long notes in scripts such as Chinese or Arabic, which take more bytes per character, are split correctly too.
+- One item the server cannot accept no longer stops everything else from syncing. An item that is too long stays on the device and the sync status names it. Invisible NUL characters in pasted or imported text, which made every sync fail, are left out.
 - Words typed in the last moments before closing a note could be lost if an autosave was still running.
 - Text typed just before pinning, moving or deleting a note could be lost, or the pin, move or delete undone, when it happened in the same instant as an autosave or a sync. Both changes are now kept.
 - Dialogs are now named by their title, so screen readers announce which dialog opened.
