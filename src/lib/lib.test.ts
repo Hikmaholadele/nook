@@ -156,6 +156,35 @@ describe("backup", () => {
   it("rejects files that are not backups", () => {
     expect(() => parseBackup("not json")).toThrow(BackupError);
     expect(() => parseBackup(JSON.stringify({ format: "other" }))).toThrow(BackupError);
+    const damaged = { format: "nook-backup", version: 1, exportedAt: "", data: { notes: [{ id: 1 }] } };
+    expect(() => parseBackup(JSON.stringify(damaged))).toThrow(BackupError);
+  });
+
+  it("restores notes too long to sync, and everything else when one item is damaged", async () => {
+    const source = new NookDB(`backup-src-${Math.random()}`);
+    const long = "x".repeat(1_000_001);
+    await save(source, "notes", [note({ id: "long", content: long }), note({ id: "fine", title: "Fine" })]);
+    const backup = await createBackup(source);
+    backup.data.notes.push({ ...note({ id: "broken" }), pinned: "yes" } as never);
+    backup.files = { image: "not base64!" };
+
+    const parsed = parseBackup(JSON.stringify(backup));
+    expect(parsed.damaged).toBe(2);
+    const target = new NookDB(`backup-dst-${Math.random()}`);
+    expect(await restoreBackup(target, parsed)).toEqual({ added: 2, updated: 0, skipped: 0 });
+    expect((await target.notes.get("long"))?.content).toBe(long);
+    expect((await target.notes.get("fine"))?.title).toBe("Fine");
+  });
+
+  it("restores nothing when storing fails halfway", async () => {
+    const source = new NookDB(`backup-src-${Math.random()}`);
+    await save(source, "notes", note({ id: "a" }));
+    const backup = await createBackup(source);
+    backup.data.bookmarks = [{ id: null } as never]; // refused by the database
+    const target = new NookDB(`backup-dst-${Math.random()}`);
+    await expect(restoreBackup(target, backup)).rejects.toThrow();
+    expect(await target.notes.count()).toBe(0);
+    expect(await target.outbox.count()).toBe(0);
   });
 
   it("exports notes as markdown files in notebook folders", () => {

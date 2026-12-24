@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { NookDB } from "@/lib/local/db";
 import { live, remove, save, update } from "@/lib/local/repo";
+import { createBackup, restoreBackup } from "@/lib/backup/backup";
 import { deleteNote, emptyTrash, saveNoteText } from "@/lib/actions";
 import { restoreText, versionsOf } from "@/lib/note-versions";
 import { syncFields, type Note } from "@/lib/model";
@@ -92,6 +93,30 @@ describe("offline-first sync between devices", () => {
     await syncOnce(a, transport);
     expect((await b.notes.get(note.id))?.title).toBe("B newer, unsent");
     expect((await a.notes.get(note.id))?.title).toBe("B newer, unsent");
+  });
+
+  it("does not undo newer changes when a backup is restored on a device that has not synced yet", async () => {
+    const a = device();
+    const [edited, trashed, lost] = await save(a, "notes", ["Old title", "Trashed later", "Only in the backup"].map(newNote));
+    await a.outbox.delete(`notes:${lost.id}`);
+    await syncOnce(a, transport);
+    const backup = await createBackup(a);
+    await new Promise((r) => setTimeout(r, 5));
+    await update(a, "notes", edited.id, { title: "New title" });
+    await remove(a, "notes", [trashed.id]);
+    await syncOnce(a, transport);
+
+    const fresh = device();
+    await restoreBackup(fresh, backup);
+    await syncOnce(fresh, transport);
+    const other = device();
+    await syncOnce(other, transport);
+    for (const db of [fresh, other]) {
+      expect((await db.notes.get(edited.id))?.title).toBe("New title");
+      expect((await db.notes.get(trashed.id))?.deletedAt).not.toBeNull();
+      expect((await db.notes.get(lost.id))?.title).toBe("Only in the backup");
+    }
+    expect(await fresh.outbox.count()).toBe(0);
   });
 
   it("propagates deletes", async () => {

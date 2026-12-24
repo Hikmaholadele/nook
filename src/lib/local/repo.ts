@@ -22,18 +22,21 @@ function bump(previous: number | undefined): number {
 
 /**
  * Creates or updates records and queues them for sync, atomically.
- * `updatedAt` is set here; callers never manage sync bookkeeping.
+ * `updatedAt` is set here; callers never manage sync bookkeeping. The
+ * exception is restoring a backup, which keeps the dates in it (`keepDates`):
+ * dated today, old records would replace newer ones on the server.
  */
 export async function save<K extends CollectionName>(
   db: NookDB,
   collection: K,
   records: Collections[K] | Collections[K][],
+  { keepDates = false }: { keepDates?: boolean } = {},
 ): Promise<Collections[K][]> {
   const list = Array.isArray(records) ? records : [records];
   const table = db.coll(collection);
   const saved = await db.transaction("rw", table, db.outbox, async () => {
     const existing = await table.bulkGet(list.map((r) => r.id));
-    const out = list.map((r, i) => ({ ...r, updatedAt: bump(existing[i]?.updatedAt) }));
+    const out = list.map((r, i) => (keepDates ? r : { ...r, updatedAt: bump(existing[i]?.updatedAt) }));
     await table.bulkPut(out);
     const queuedAt = Date.now();
     const entries: OutboxEntry[] = out.map((r) => ({ key: `${collection}:${r.id}`, collection, id: r.id, queuedAt }));

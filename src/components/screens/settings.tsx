@@ -65,29 +65,39 @@ export function SettingsScreen() {
 
   async function exportJson() {
     setBusy("json");
-    const backup = await createBackup(db);
-    download(JSON.stringify(backup), `nook-backup-${stamp()}.json`, "application/json");
-    setBusy(null);
+    try {
+      const backup = await createBackup(db);
+      download(JSON.stringify(backup), `nook-backup-${stamp()}.json`, "application/json");
+    } catch {
+      notify("The backup could not be made.", { tone: "error" });
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function exportMarkdown() {
     setBusy("md");
-    const [notes, notebooks, tags, links] = await Promise.all([
-      live(db, "notes"),
-      live(db, "notebooks"),
-      live(db, "tags"),
-      live(db, "noteTags"),
-    ]);
-    const names = new Map(tags.map((t) => [t.id, t.name]));
-    const byNote = new Map<string, string[]>();
-    for (const l of links) {
-      const n = names.get(l.tagId);
-      if (n) byNote.set(l.noteId, [...(byNote.get(l.noteId) ?? []), n]);
+    try {
+      const [notes, notebooks, tags, links] = await Promise.all([
+        live(db, "notes"),
+        live(db, "notebooks"),
+        live(db, "tags"),
+        live(db, "noteTags"),
+      ]);
+      const names = new Map(tags.map((t) => [t.id, t.name]));
+      const byNote = new Map<string, string[]>();
+      for (const l of links) {
+        const n = names.get(l.tagId);
+        if (n) byNote.set(l.noteId, [...(byNote.get(l.noteId) ?? []), n]);
+      }
+      const images = await imagesFor(db, notes.map((n) => n.content));
+      const zip = notesToMarkdownZip(notes, notebooks, byNote, images);
+      download(zip as BlobPart, `nook-notes-${stamp()}.zip`, "application/zip");
+    } catch {
+      notify("The notes could not be exported.", { tone: "error" });
+    } finally {
+      setBusy(null);
     }
-    const images = await imagesFor(db, notes.map((n) => n.content));
-    const zip = notesToMarkdownZip(notes, notebooks, byNote, images);
-    download(zip as BlobPart, `nook-notes-${stamp()}.zip`, "application/zip");
-    setBusy(null);
   }
 
   async function importBackup(e: ChangeEvent<HTMLInputElement>) {
@@ -96,8 +106,12 @@ export function SettingsScreen() {
     if (!file) return;
     setBusy("import");
     try {
-      const summary = await restoreBackup(db, parseBackup(await file.text()));
-      notify(`Restored: ${summary.added} added, ${summary.updated} updated, ${summary.skipped} already up to date.`, { tone: "success" });
+      const backup = parseBackup(await file.text());
+      const summary = await restoreBackup(db, backup);
+      const left = backup.damaged > 0 ? ` ${backup.damaged} damaged item${backup.damaged === 1 ? " was" : "s were"} left out.` : "";
+      notify(`Restored: ${summary.added} added, ${summary.updated} updated, ${summary.skipped} already up to date.${left}`, {
+        tone: left ? "info" : "success",
+      });
     } catch (err) {
       notify(err instanceof BackupError ? err.message : "That file could not be restored.", { tone: "error" });
     } finally {
