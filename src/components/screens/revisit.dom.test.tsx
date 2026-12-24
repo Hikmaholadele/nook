@@ -109,6 +109,18 @@ it("hides an answer that was showing when the review was left", async () => {
   expect(container.textContent).not.toContain("A1");
 });
 
+it("hides the answer when the same card comes straight back", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  click("Show answer");
+  click("Again");
+  await until(() => container.textContent!.includes("learning"));
+  expect(container.textContent).toContain("Q1");
+  expect(container.textContent).not.toContain("A1");
+});
+
 it("opens every card linked to, not only the first", async () => {
   const deck = await createDeck(db, "Animals");
   const [zebra, walrus] = await createCards(db, deck.id, [

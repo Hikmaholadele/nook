@@ -27,6 +27,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 ### Fixed
 
 - Opening a second card from search or the command palette opens that card. Previously only the first one opened until the app was reloaded. The same went for opening the same saved link twice, "Save a link" in the command palette, and searching for something else from the command palette.
+- When the card you just answered is the only one left and comes straight back, its answer is hidden again. Previously it was already showing.
 - A new review session starts at zero. Previously, coming back to the review page showed progress and an Undo left over from the last session, and an answer that was already showing.
 - Images added to a note are visible while writing, as thumbnails above the text. Previously only their Markdown (`![name](attachment:…)`) showed until you switched to Preview or Split. Choosing a thumbnail opens the preview.
 - Notebook expand and collapse buttons in the sidebar are named after their notebook ("Expand Science") and report whether they are open, instead of every one being announced as "Expand". Repeating a keyboard move that cannot go any further (Alt+↑ on the first notebook, for example) is announced again each time.
