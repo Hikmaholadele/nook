@@ -11,6 +11,7 @@ import { NotesSidebar, type NotesFilter } from "@/components/notes/notes-sidebar
 import { useNotesData } from "@/components/notes/use-notes-data";
 import { useSelection } from "@/components/notes/use-selection";
 import { useMacKeys } from "@/components/shortcut-sheet";
+import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
 import { Button, EmptyState, IconButton, Modal, Spinner, TagDot, cn } from "@/components/ui";
 import { createNote, descendantIds, emptyTrash, isPurged, setNoteTags } from "@/lib/actions";
@@ -47,6 +48,8 @@ function NotesWorkspace() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const creating = useRef(false);
   const selectButton = useRef<HTMLButtonElement>(null);
+  const closed = useRef<{ id: string; index: number } | null>(null);
+  const { list, listProps } = useListFocus(selectButton);
 
   function navigate(next: { filter?: NotesFilter; id?: string | null }) {
     const f = next.filter ?? filter;
@@ -114,6 +117,21 @@ function NotesWorkspace() {
   );
   const picked = visible.filter((n) => selection.has(n.id));
 
+  /** Closes the open note and moves focus to it in the list, or to a neighbour if it is no longer there. */
+  function closeNote(id: string) {
+    closed.current = { id, index: Math.max(0, visible.findIndex((n) => n.id === id)) };
+    navigate({ id: null });
+  }
+
+  useEffect(() => {
+    const note = closed.current;
+    if (!note || selectedId) return;
+    closed.current = null;
+    const items = [...(list.current?.querySelectorAll<HTMLElement>("[data-note-id]") ?? [])];
+    const target = items.find((el) => el.dataset.noteId === note.id) ?? items[Math.min(note.index, items.length - 1)];
+    (target ?? selectButton.current)?.focus();
+  }, [selectedId, list]);
+
   function stopSelecting() {
     selection.stop();
     // The control just used is about to go away; keep keyboard users in the list.
@@ -141,7 +159,7 @@ function NotesWorkspace() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <aside className="hidden w-60 shrink-0 overflow-y-auto border-r border-border xl:block">{sidebar}</aside>
+      <div className="hidden w-60 shrink-0 overflow-y-auto border-r border-border xl:block">{sidebar}</div>
 
       <section
         className={cn(
@@ -215,7 +233,7 @@ function NotesWorkspace() {
               {filter.view === "trash" ? "Deleted notes wait here until you empty the trash." : "Capture an idea, a lecture, a reading. Markdown welcome."}
             </EmptyState>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul ref={list} {...listProps} className="divide-y divide-border">
               {visible.map((n) => {
                 const tagIds = data.tagsByNote.get(n.id) ?? [];
                 const isPicked = selection.has(n.id);
@@ -223,6 +241,8 @@ function NotesWorkspace() {
                   <li key={n.id}>
                     <button
                       type="button"
+                      data-note-id={n.id}
+                      aria-current={!selection.active && n.id === selectedId ? "true" : undefined}
                       draggable={filter.view !== "trash"}
                       onDragStart={(e) => startDrag(e, "note", ...(isPicked ? picked.map((p) => p.id) : [n.id]))}
                       onClick={(e) => {
@@ -251,7 +271,12 @@ function NotesWorkspace() {
                         </span>
                       )}
                       <div className="flex items-center gap-1.5">
-                        {n.pinned && <Pin size={12} className="shrink-0 text-accent" />}
+                        {n.pinned && (
+                          <>
+                            <Pin size={12} className="shrink-0 text-accent" />
+                            <span className="sr-only">Pinned: </span>
+                          </>
+                        )}
                         <p className="truncate text-sm font-medium">{displayTitle(n.title, n.content)}</p>
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">
@@ -297,13 +322,17 @@ function NotesWorkspace() {
 
       <section className={cn("min-h-0 min-w-0 flex-1 flex-col", selected ? "flex" : "hidden lg:flex")} aria-label="Editor">
         {selected ? (
-          <NoteEditor
-            key={selected.id}
-            note={selected}
-            data={data}
-            onBack={() => navigate({ id: null })}
-            onOpenNote={(id) => navigate({ id })}
-          />
+          <>
+            {/* The list and its heading are hidden while a note is open on a small screen. */}
+            <h1 className="sr-only lg:hidden">{displayTitle(selected.title, selected.content)}</h1>
+            <NoteEditor
+              key={selected.id}
+              note={selected}
+              data={data}
+              onBack={() => closeNote(selected.id)}
+              onOpenNote={(id) => navigate({ id })}
+            />
+          </>
         ) : (
           <EmptyState icon={<FileText size={22} />} title="Select a note" action={<Button onClick={() => void newNote()}><Plus size={16} /> New note</Button>}>
             Or press {shortcutLabel("global.palette", mac)} to search everything.

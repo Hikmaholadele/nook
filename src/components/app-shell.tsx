@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bookmark,
   Brain,
@@ -84,6 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const mac = useMacKeys();
+  const main = useRef<HTMLElement>(null);
 
   async function newNote() {
     const note = await createNote(db);
@@ -108,6 +109,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
+      <a
+        href="#content"
+        onClick={(e) => {
+          e.preventDefault(); // focus only, so the address keeps pointing at the screen
+          main.current?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg"
+      >
+        Skip to content
+      </a>
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-surface md:flex">
         <Link href="/app" className="flex items-center gap-2 px-5 py-5 font-semibold tracking-tight">
@@ -136,6 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               key={href}
               href={href}
+              aria-current={isActive(pathname, href) ? "page" : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                 isActive(pathname, href) ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
@@ -150,6 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SyncIndicator />
           <Link
             href="/app/settings"
+            aria-current={isActive(pathname, "/app/settings") ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2 text-sm",
               isActive(pathname, "/app/settings") ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
@@ -175,7 +188,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+        <main ref={main} id="content" tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">{children}</main>
       </div>
 
       {/* Mobile bottom nav */}
@@ -187,6 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link
             key={href}
             href={href}
+            aria-current={isActive(pathname, href) ? "page" : undefined}
             className={cn(
               "flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium",
               isActive(pathname, href) ? "text-accent" : "text-muted",

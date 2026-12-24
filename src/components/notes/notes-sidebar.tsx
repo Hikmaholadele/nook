@@ -206,6 +206,7 @@ export function NotesSidebar({
     { view: "trash", label: "Trash", icon: Trash2 },
   ];
 
+  const activeTag = data.tags.find((t) => t.id === filter.tagId);
   const select = (f: Partial<NotesFilter>) => onFilter({ view: "all", notebookId: null, tagId: null, ...f });
 
   function renderNotebook(nb: Notebook, depth: number) {
@@ -255,6 +256,7 @@ export function NotesSidebar({
               e.preventDefault();
               void keyMove(nb, move);
             }}
+            aria-current={active ? "true" : undefined}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowRight Alt+ArrowLeft"
             onClick={() => select({ notebookId: nb.id })}
             className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
@@ -288,6 +290,7 @@ export function NotesSidebar({
             <li key={view}>
               <button
                 type="button"
+                aria-current={active ? "true" : undefined}
                 onClick={() => select({ view })}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm",
@@ -313,7 +316,7 @@ export function NotesSidebar({
           )}
           {...dropTarget(TOP_LEVEL, { notes: false, notebooks: true })}
         >
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Notebooks</h3>
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Notebooks</h2>
           <IconButton label="New notebook" className="h-6 w-6" onClick={() => setEditing({ mode: "create", parentId: null })}>
             <FolderPlus size={14} />
           </IconButton>
@@ -326,7 +329,14 @@ export function NotesSidebar({
       </div>
 
       <div>
-        <h3 className="mb-1 px-2.5 text-xs font-semibold uppercase tracking-wide text-muted">Tags</h3>
+        <div className="mb-1 flex min-h-6 items-center justify-between px-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Tags</h2>
+          {activeTag && (
+            <IconButton label={`Edit tag ${activeTag.name}`} className="h-6 w-6" onClick={() => setEditingTag(activeTag)}>
+              <MoreHorizontal size={14} />
+            </IconButton>
+          )}
+        </div>
         {data.tags.length === 0 ? (
           <p className="px-2.5 text-xs text-muted">Add tags from a note&apos;s header.</p>
         ) : (
@@ -341,6 +351,7 @@ export function NotesSidebar({
                     setEditingTag(t);
                   }}
                   onDoubleClick={() => setEditingTag(t)}
+                  aria-pressed={filter.tagId === t.id}
                   title="Click to filter, double-click to edit"
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
@@ -536,15 +547,25 @@ function TagForm({ tag, onSave, onDelete }: { tag: Tag; onSave: (n: string, c: s
       <Input data-autofocus value={name} onChange={(e) => setName(e.target.value)} maxLength={64} aria-label="Tag name" />
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Colour">
         {Object.keys(TAG_COLORS).map((c) => (
-          <button
+          <label
             key={c}
-            type="button"
-            role="radio"
-            aria-checked={color === c}
-            aria-label={c}
-            onClick={() => setColor(c)}
-            className={cn("h-7 w-7 rounded-full", TAG_COLORS[c], color === c && "ring-2 ring-accent ring-offset-2 ring-offset-surface")}
-          />
+            title={c}
+            className={cn(
+              "relative h-7 w-7 cursor-pointer rounded-full outline-offset-4 outline-accent has-focus-visible:outline-2",
+              TAG_COLORS[c],
+              color === c && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
+            )}
+          >
+            <input
+              type="radio"
+              name="tag-colour"
+              value={c}
+              checked={color === c}
+              onChange={() => setColor(c)}
+              aria-label={c}
+              className="sr-only"
+            />
+          </label>
         ))}
       </div>
       <div className="flex justify-between">

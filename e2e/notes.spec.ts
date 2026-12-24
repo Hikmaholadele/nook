@@ -57,6 +57,7 @@ test("a trashed note can be brought back, by undo or from the trash", async ({ p
   await page.goto("/app/notes?view=trash");
   await noteInList(page, "Shopping").getByRole("button").click();
   await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("This note is in the trash.")).toHaveCount(0); // saved, so safe to leave the page
   await page.goto("/app/notes");
   await expect(noteInList(page, "Shopping")).toBeVisible();
 });

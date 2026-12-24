@@ -93,6 +93,7 @@ export function NoteEditor({
     typeof window !== "undefined" ? ((localStorage.getItem("nook:editor-mode") as Mode) ?? "write") : "write",
   );
   const [cardsOpen, setCardsOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const dirty = useRef(false);
   const mounted = useRef(false);
@@ -392,12 +393,16 @@ export function NoteEditor({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={root} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
       {inTrash && (
         <div className="flex items-center justify-between gap-3 border-b border-border bg-danger-soft px-4 py-2 text-sm text-danger">
           This note is in the trash.
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => void restoreNote(db, note.id)}>
+            <Button size="sm" onClick={() => {
+                root.current?.focus(); // this button goes away
+                void restoreNote(db, note.id);
+              }}
+            >
               <RotateCcw size={14} /> Restore
             </Button>
           </div>
@@ -488,7 +493,7 @@ export function NoteEditor({
             placeholder="Title"
             aria-label="Title"
             maxLength={500}
-            className="w-full bg-transparent font-serif text-3xl font-medium tracking-tight outline-none placeholder:text-muted/50"
+            className="w-full bg-transparent font-serif text-3xl font-medium tracking-tight outline-none placeholder:text-muted"
           />
           <TagEditor
             noteId={note.id}
@@ -551,7 +556,7 @@ export function NoteEditor({
                 placeholder={"Start writing… Markdown works here.\n\nTip: write `Question :: Answer` to turn a line into a flashcard, and [[Note title]] to link notes. Paste or drop images to add them."}
                 aria-label="Note content"
                 spellCheck
-                className="min-h-[60vh] w-full resize-none bg-transparent font-mono text-[14.5px] leading-7 outline-none placeholder:text-muted/60"
+                className="min-h-[60vh] w-full resize-none bg-transparent font-mono text-[14.5px] leading-7 outline-none placeholder:text-muted"
                 style={{ fieldSizing: "content" } as React.CSSProperties}
               />
             )}
@@ -568,7 +573,7 @@ export function NoteEditor({
 
           {backlinks.length > 0 && (
             <section className="mt-10 border-t border-border pt-4">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Linked from</h3>
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Linked from</h2>
               <ul className="flex flex-wrap gap-2">
                 {backlinks.map((b) => (
                   <li key={b.id}>
@@ -609,6 +614,7 @@ function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[];
   const db = useDb();
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const current = tagIds.map((id) => data.tagById.get(id)).filter((t) => t !== undefined);
   const suggestions = data.tags.filter(
     (t) => !tagIds.includes(t.id) && t.name.toLowerCase().includes(value.trim().toLowerCase().replace(/^#/, "")),
@@ -631,7 +637,11 @@ function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[];
           <button
             type="button"
             aria-label={`Remove tag ${t.name}`}
-            onClick={() => void setNoteTags(db, noteId, tagIds.filter((x) => x !== t.id))}
+            onClick={(e) => {
+              // Used with the keyboard: stay in the tags instead of losing focus with the button.
+              if (e.detail === 0) input.current?.focus();
+              void setNoteTags(db, noteId, tagIds.filter((x) => x !== t.id));
+            }}
             className="hover:text-fg"
           >
             <X size={12} />
@@ -640,6 +650,7 @@ function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[];
       ))}
       <div className="relative">
         <input
+          ref={input}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onFocus={() => setOpen(true)}
@@ -654,10 +665,10 @@ function TagEditor({ noteId, tagIds, data }: { noteId: string; tagIds: string[];
           }}
           placeholder={current.length ? "Add tag" : "+ Add tags"}
           aria-label="Add tag"
-          className="h-6 w-28 bg-transparent text-xs outline-none placeholder:text-muted/70"
+          className="h-6 w-28 bg-transparent text-xs outline-none placeholder:text-muted"
         />
         {open && (suggestions.length > 0 || value.trim()) && (
-          <ul className="absolute left-0 top-7 z-20 max-h-48 w-48 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+          <ul aria-label="Tag suggestions" className="absolute left-0 top-7 z-20 max-h-48 w-48 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
             {suggestions.slice(0, 8).map((t) => (
               <li key={t.id}>
                 <button

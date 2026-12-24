@@ -7,6 +7,7 @@ import { ArrowLeft, Brain, FileText, Pause, Pencil, Play, Plus, RotateCcw, Trash
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
 import { useStudyData } from "@/components/study/use-study-data";
+import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, IconButton, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
@@ -50,6 +51,8 @@ function DeckView() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CardRecord | "new" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { list, listProps } = useListFocus(heading);
   const [handledCard, setHandledCard] = useState<string | null>(null);
 
   const deckCards = useMemo(() => {
@@ -102,7 +105,7 @@ function DeckView() {
       </Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate font-serif text-3xl tracking-tight">{deck.name}</h1>
+          <h1 ref={heading} tabIndex={-1} className="truncate font-serif text-3xl tracking-tight outline-none">{deck.name}</h1>
           {deck.description && <p className="mt-1 text-sm text-muted">{deck.description}</p>}
         </div>
         <div className="flex gap-2">
@@ -134,28 +137,29 @@ function DeckView() {
           {!query && "Add cards here, or create them from a note with “Make flashcards”."}
         </EmptyState>
       ) : (
-        <ul className="mt-4 divide-y divide-border rounded-xl border border-border bg-surface">
+        <ul ref={list} {...listProps} className="mt-4 divide-y divide-border rounded-xl border border-border bg-surface">
           {deckCards.map((c) => (
             <li key={c.id} className="flex items-start gap-3 px-4 py-3">
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(c)}>
-                <p className="truncate text-sm font-medium">{stripMarkdown(c.front)}</p>
-                <p className="truncate text-sm text-muted">{stripMarkdown(c.back)}</p>
+              <div className="min-w-0 flex-1">
+                <button type="button" className="block w-full text-left" onClick={() => setEditing(c)}>
+                  <p className="truncate text-sm font-medium">{stripMarkdown(c.front)}</p>
+                  <p className="truncate text-sm text-muted">{stripMarkdown(c.back)}</p>
+                </button>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <Badge>{dueLabel(c)}</Badge>
                   {c.state === "review" && <Badge>{c.interval}d interval</Badge>}
                   {c.noteId && (
                     <Link
                       href={`/app/notes?id=${c.noteId}`}
-                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
                     >
                       <FileText size={12} /> From note
                     </Link>
                   )}
                 </div>
-              </button>
+              </div>
               <IconButton
-                label={c.suspended ? "Resume card" : "Suspend card"}
+                label={`${c.suspended ? "Resume" : "Suspend"} card: ${stripMarkdown(c.front)}`}
                 onClick={() => void update(db, "cards", c.id, { suspended: !c.suspended })}
               >
                 {c.suspended ? <Play size={15} /> : <Pause size={15} />}
@@ -371,6 +375,8 @@ function CardForm({
   const [back, setBack] = useState(existing?.back ?? "");
   const [clozeText, setClozeText] = useState("");
   const [preview, setPreview] = useState(false);
+  const [added, setAdded] = useState(0);
+  const firstField = useRef<HTMLTextAreaElement>(null);
   const clozeCards = useMemo(() => (kind === "cloze" ? expandCloze(clozeText) : []), [kind, clozeText]);
   const cards: ExtractedCard[] = kind === "cloze" ? clozeCards : [{ front, back }];
   const valid = kind === "cloze" ? clozeCards.length > 0 : Boolean(front.trim() && back.trim());
@@ -383,6 +389,9 @@ function CardForm({
       setFront("");
       setBack("");
       setClozeText("");
+      setAdded((n) => n + cards.length);
+      // "Add another" is disabled now that the fields are empty, so focus cannot stay there.
+      firstField.current?.focus();
     }
   }
 
@@ -448,6 +457,7 @@ function CardForm({
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Text</span>
             <Textarea
+              ref={firstField}
               data-autofocus
               value={clozeText}
               onChange={(e) => setClozeText(e.target.value)}
@@ -472,7 +482,14 @@ function CardForm({
         <>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Front</span>
-            <Textarea data-autofocus value={front} onChange={(e) => setFront(e.target.value)} rows={3} placeholder="Question or prompt (Markdown works)" />
+            <Textarea
+              ref={firstField}
+              data-autofocus
+              value={front}
+              onChange={(e) => setFront(e.target.value)}
+              rows={3}
+              placeholder="Question or prompt (Markdown works)"
+            />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">Back</span>
@@ -503,7 +520,13 @@ function CardForm({
             </Button>
           </div>
         ) : (
-          <span className="self-center text-xs text-muted">{shortcutLabel("forms.submit", mac)} adds and starts another</span>
+          <span className="self-center text-xs text-muted">
+            {shortcutLabel("forms.submit", mac)} adds and starts another
+            {/* The message at the bottom of the page is out of reach for screen readers while a dialog is open. */}
+            <span role="status" className="sr-only">
+              {added > 0 && `${added} card${added === 1 ? "" : "s"} added`}
+            </span>
+          </span>
         )}
         <div className="flex gap-2">
           {card === "new" && (

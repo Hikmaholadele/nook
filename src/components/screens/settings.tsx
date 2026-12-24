@@ -193,19 +193,23 @@ export function SettingsScreen() {
       <Section title="Appearance">
         <div className="inline-flex rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Theme">
           {themes.map(({ value, label, icon: Icon }) => (
-            <button
+            <label
               key={value}
-              type="button"
-              role="radio"
-              aria-checked={settings.theme === value}
-              onClick={() => updateSettings({ theme: value })}
               className={cn(
-                "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm",
+                "relative inline-flex cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-sm outline-offset-2 outline-accent has-focus-visible:outline-2",
                 settings.theme === value ? "bg-surface-2 font-medium" : "text-muted",
               )}
             >
+              <input
+                type="radio"
+                name="theme"
+                value={value}
+                checked={settings.theme === value}
+                onChange={() => updateSettings({ theme: value })}
+                className="sr-only"
+              />
               <Icon size={15} /> {label}
-            </button>
+            </label>
           ))}
         </div>
       </Section>

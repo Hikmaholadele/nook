@@ -85,6 +85,12 @@ export function CommandPalette({
   }, [query, index, version, router, onClose, onNewNote, onShowShortcuts]);
 
   const clamped = Math.min(active, Math.max(0, items.length - 1));
+  const activeKey = items[clamped]?.key;
+
+  // Focus stays in the text field, so the browser does not scroll to the chosen item by itself.
+  useEffect(() => {
+    if (open && activeKey) document.getElementById(`palette-${activeKey}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeKey]);
 
   return (
     <dialog
@@ -118,12 +124,14 @@ export function CommandPalette({
           placeholder="Search notes, cards and links, or type a command"
           className="h-14 flex-1 bg-transparent text-base outline-none placeholder:text-muted"
           role="combobox"
+          aria-label="Search and commands"
+          aria-autocomplete="list"
           aria-expanded="true"
           aria-controls="palette-list"
-          aria-activedescendant={items[clamped] ? `palette-${items[clamped].key}` : undefined}
+          aria-activedescendant={activeKey ? `palette-${activeKey}` : undefined}
         />
       </div>
-      <ul id="palette-list" role="listbox" className="max-h-[50vh] overflow-y-auto p-2">
+      <ul id="palette-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
         {items.map((item, i) => {
           const Icon = item.icon;
           return (
