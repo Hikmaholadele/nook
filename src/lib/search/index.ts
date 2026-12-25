@@ -81,6 +81,9 @@ export function cardDoc(c: Card): SearchDoc {
   };
 }
 
+const isCurrent = (doc: SearchDoc, updatedAt: number, tags: string[]) =>
+  doc.updatedAt === updatedAt && doc.tags.join() === tags.join();
+
 export class SearchIndex {
   private index: MiniSearch<SearchDoc>;
   private docs = new Map<string, SearchDoc>();
@@ -103,6 +106,15 @@ export class SearchIndex {
 
   get size(): number {
     return this.docs.size;
+  }
+
+  /**
+   * The indexed document if it is still current, else a new one. Preparing a
+   * document means reading its Markdown, which is slow for thousands of notes.
+   */
+  reuse(key: string, updatedAt: number, tags: string[], build: () => SearchDoc): SearchDoc {
+    const doc = this.docs.get(key);
+    return doc && isCurrent(doc, updatedAt, tags) ? doc : build();
   }
 
   /** Adds or replaces documents. */
@@ -129,7 +141,7 @@ export class SearchIndex {
     this.upsert(
       docs.filter((d) => {
         const prev = this.docs.get(d.key);
-        return !prev || prev.updatedAt !== d.updatedAt || prev.tags.join() !== d.tags.join();
+        return !prev || !isCurrent(prev, d.updatedAt, d.tags);
       }),
     );
   }

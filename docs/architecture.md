@@ -115,7 +115,7 @@ With Cache Components on, Next.js hides a screen when you leave it instead of un
 
 ## Search
 
-`src/lib/search/index.ts` wraps MiniSearch. The index is built in memory from the local database and kept in step incrementally (only changed documents are re-indexed). Titles are boosted over body text, queries match by prefix and tolerate typos in words longer than four letters, and all words must match before falling back to any-word matching. Filters by type, notebook and tag are applied on indexed metadata. Because the index is local, search works offline and never sends note contents to the server.
+`src/lib/search/index.ts` wraps MiniSearch. The index is built in memory from the local database and kept in step incrementally (only changed documents are prepared and indexed again, which keeps saving fast in large accounts). Titles are boosted over body text, queries match by prefix and tolerate typos in words longer than four letters, and all words must match before falling back to any-word matching. Filters by type, notebook and tag are applied on indexed metadata. Because the index is local, search works offline and never sends note contents to the server.
 
 ## Spaced repetition
 

@@ -55,6 +55,10 @@ export function wikiLinks(md: string): string[] {
   return [...out];
 }
 
+// Made once: creating a formatter takes far longer than using it, and the
+// notes list shows a date for every note.
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
 /** Formats a timestamp relative to now: "just now", "5m ago", "3d ago", or a date. */
 export function relativeTime(ts: number, now = Date.now()): string {
   const diff = now - ts;
@@ -65,7 +69,7 @@ export function relativeTime(ts: number, now = Date.now()): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return dateFormat.format(ts);
 }
 
 /** A filesystem-safe name for exports. */

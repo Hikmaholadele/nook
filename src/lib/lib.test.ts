@@ -126,6 +126,19 @@ describe("SearchIndex", () => {
     expect(index.search("pears")).toHaveLength(1);
   });
 
+  it("prepares a document again only when the item or its tags changed", () => {
+    const index = build();
+    const [n] = notes;
+    const fresh = noteDoc(n, ["science"]);
+    const reuse = (id: string, updatedAt: number, tags: string[]) => index.reuse(`note:${id}`, updatedAt, tags, () => fresh);
+    const kept = reuse(n.id, n.updatedAt, ["science"]);
+    expect(kept).not.toBe(fresh);
+    expect(kept).toEqual(fresh);
+    expect(reuse(n.id, n.updatedAt + 1, ["science"])).toBe(fresh);
+    expect(reuse(n.id, n.updatedAt, ["biology"])).toBe(fresh);
+    expect(reuse("not indexed", n.updatedAt, [])).toBe(fresh);
+  });
+
   it("builds snippets around the first match", () => {
     const text = `${"lorem ".repeat(60)}needle ${"ipsum ".repeat(60)}`;
     const s = makeSnippet(text, ["needle"], 60);

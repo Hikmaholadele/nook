@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileText, Filter, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
 import { useDb } from "@/components/app-provider";
 import { BulkBar } from "@/components/notes/bulk-bar";
@@ -35,6 +35,11 @@ function readFilter(params: URLSearchParams): NotesFilter {
     tagId: params.get("tag"),
   };
 }
+
+/** Remembered, because the whole list is drawn again on every save and reading the Markdown of each note is slow. */
+const Excerpt = memo(function Excerpt({ content }: { content: string }) {
+  return <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{excerpt(content, 140) || "No content"}</p>;
+});
 
 function NotesWorkspace() {
   const db = useDb();
@@ -279,9 +284,7 @@ function NotesWorkspace() {
                         )}
                         <p className="truncate text-sm font-medium">{displayTitle(n.title, n.content)}</p>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">
-                        {excerpt(n.content, 140) || "No content"}
-                      </p>
+                      <Excerpt content={n.content} />
                       <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
                         <span>{relativeTime(n.updatedAt)}</span>
                         {n.notebookId && data.notebookById.get(n.notebookId) && !filter.notebookId && (
