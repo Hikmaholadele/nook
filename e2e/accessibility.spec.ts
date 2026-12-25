@@ -12,6 +12,10 @@ const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"
 
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
+// A test here scans up to a dozen screens twice each, which takes about half a
+// minute on a CI machine. The usual limit of 30 seconds is for a single journey.
+test.describe.configure({ timeout: 120_000 });
+
 /** Checks the page as it is now in both themes. Reports every problem found, not only the first screen's. */
 async function check(page: Page, screen: string, part = "html") {
   for (const theme of ["dark", "light"]) {
