@@ -10,6 +10,8 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Added
 
+- Study activity heatmap on the Study page: reviews on every day of the past year, with the total, the number of days studied and the longest streak. Point at a day or tap it to read it, or use the arrow keys.
+- Retention for each deck: the Study page compares decks over the last 30 days, weakest first, and a deck's page shows its retention week by week for the last 12 weeks. Only cards that were due for review count, as in the retention figure at the top of the Study page. Both use the reviews already recorded, so earlier study shows up at once. No database migration.
 - "Skip to content" link, the first Tab stop on every signed-in screen.
 - Automated accessibility checks of every screen and dialog in both themes, and browser tests for using Nook without a mouse, run on every pull request.
 - Version history for notes: the clock button in the editor lists earlier versions of a note, shows what changed since each one, and restores it (with Undo). While you edit, a version is kept every ten minutes or so, and whenever you delete a large part at once. Up to 50 versions are kept per note, thinned out evenly when there are more. The history works offline, syncs between devices and is part of JSON backups. "Delete history" removes a note's versions, and so does emptying the trash. Images used only in an earlier version are kept until that version is gone. Database migration `0004_note_versions` adds a new table, `note_versions`.
@@ -29,6 +31,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- On phones, a deck with a long name no longer pushes the deck list past the edge of the Study page.
 - Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.

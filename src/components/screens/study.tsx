@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { Brain, Flame, Layers, Plus, Target, Zap } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { BarChart } from "@/components/bar-chart";
+import { ActivityHeatmap } from "@/components/study/activity-heatmap";
+import { DeckRetention } from "@/components/study/deck-retention";
 import { useStudyData } from "@/components/study/use-study-data";
 import { Button, Card, EmptyState, Input, Modal, Spinner, Textarea } from "@/components/ui";
 import { useNow } from "@/components/use-now";
@@ -14,7 +16,7 @@ import { computeStats } from "@/lib/srs/queue";
 
 export function StudyScreen() {
   const { db, settings } = useApp();
-  const { decks, cards, logs, loaded } = useStudyData();
+  const { decks, cards, logs, deckOf, loaded } = useStudyData();
   const now = useNow();
   const [creating, setCreating] = useState(false);
 
@@ -108,7 +110,7 @@ export function StudyScreen() {
             </EmptyState>
           </Card>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {decks.map((d) => {
               const info = perDeck.get(d.id)!;
               const c = info.queue.counts;
@@ -164,8 +166,15 @@ export function StudyScreen() {
         )}
       </section>
 
+      {logs.length > 0 && (
+        <Card className="mt-8 p-5">
+          <h2 className="text-sm font-semibold">Study activity, past year</h2>
+          <ActivityHeatmap logs={logs} now={now} />
+        </Card>
+      )}
+
       {cards.length > 0 && (
-        <section className="mt-8 grid gap-4 lg:grid-cols-2">
+        <section className="mt-4 grid gap-4 lg:grid-cols-2">
           <Card className="p-5">
             <h2 className="text-sm font-semibold">Reviews, last 30 days</h2>
             <BarChart
@@ -212,6 +221,8 @@ export function StudyScreen() {
           </Card>
         </section>
       )}
+
+      <DeckRetention decks={decks} deckOf={deckOf} logs={logs} now={now} />
 
       <DeckDialog open={creating} onClose={() => setCreating(false)} onCreate={async (n, d) => {
         await createDeck(db, n, d);

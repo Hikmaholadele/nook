@@ -130,6 +130,14 @@ export function nextCard(queue: Card[], now: number): Card | undefined {
   return [...queue].sort((a, b) => a.due - b.due)[0];
 }
 
+/**
+ * Whether an answer counts towards retention: only cards that were due for
+ * review do. Those still being learned were seen minutes ago.
+ */
+export function testsMemory(log: ReviewLog): boolean {
+  return log.deletedAt === null && log.stateBefore === "review";
+}
+
 export interface StudyStats {
   reviewsToday: number;
   /** Share of review-state answers today that were not "again" (0..1), or null. */
@@ -178,7 +186,7 @@ export function computeStats(
   }
 
   const retention = (from: number) => {
-    const answered = live.filter((l) => l.reviewedAt >= from && l.stateBefore === "review");
+    const answered = live.filter((l) => l.reviewedAt >= from && testsMemory(l));
     if (answered.length === 0) return null;
     return answered.filter((l) => l.rating !== 1).length / answered.length;
   };

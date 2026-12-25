@@ -34,6 +34,6 @@ Nook's goal for December 2026 is a polished, usable personal knowledge and learn
 - [x] Password reset by email
 - [ ] Email verification
 - [x] Rate limiting for authentication endpoints
-- [ ] Study heatmap and per-deck retention charts
+- [x] Study heatmap and per-deck retention charts
 - [ ] Browser extension or share target for saving bookmarks
 - [x] End-to-end tests with Playwright in CI
