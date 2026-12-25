@@ -67,7 +67,8 @@ export function replaceImageRefs(md: string, replace: (ref: ImageRef) => string 
   return md.replace(TOKENS, (whole: string, ...groups: (string | undefined)[]) => {
     const [, , file, embedLabel, open, angled, bare, close] = groups;
     if (file !== undefined) {
-      const target = file.trim();
+      // In a table the bar before the label is escaped: `![[photo.png\|300]]`.
+      const target = file.replace(/\\$/, "").trim();
       const kind = extension(target);
       if (!IMPORTABLE.has(kind) && !UNSUPPORTED.has(kind)) return whole;
       const id = localPath(target) && replace({ target, embed: true });

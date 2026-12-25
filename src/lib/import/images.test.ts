@@ -80,6 +80,9 @@ describe("image references", () => {
     expect(replace("![[img/My photo.png]]")).toBe("![My photo](attachment:ID)");
     expect(replace("![[photo.png|300x200]]")).toBe("![photo](attachment:ID)");
     expect(replace("![[photo.png|The harbour]]")).toBe("![The harbour](attachment:ID)");
+    expect(replace("| ![[photo.png\\|300]] | ![[b.png\\|The harbour]] |")).toBe(
+      "| ![photo](attachment:ID) | ![The harbour](attachment:ID) |",
+    );
     expect(replace("![[drawing.svg]] ![[Note]]")).toBe("![drawing](attachment:ID) ![[Note]]");
   });
 
