@@ -30,12 +30,15 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       if (name) byNote.set(l.noteId, [...(byNote.get(l.noteId) ?? []), name]);
     }
     const out: SearchDoc[] = [
-      ...notes.map((n) => noteDoc(n, (byNote.get(n.id) ?? []).sort())),
+      ...notes.map((n) => {
+        const names = (byNote.get(n.id) ?? []).sort();
+        return index.reuse(`note:${n.id}`, n.updatedAt, names, () => noteDoc(n, names));
+      }),
       ...bookmarks.map(bookmarkDoc),
-      ...cards.map(cardDoc),
+      ...cards.map((c) => index.reuse(`card:${c.id}`, c.updatedAt, [], () => cardDoc(c))),
     ];
     return out;
-  }, [db]);
+  }, [db, index]);
 
   // Re-index whenever the query result changes; `version` lets consumers re-run searches.
   // `version` changes identity whenever the index changes.

@@ -53,6 +53,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Text typed just before pinning, moving or deleting a note could be lost, or the pin, move or delete undone, when it happened in the same instant as an autosave or a sync. Both changes are now kept.
 - Restoring a backup never replaces newer changes, also on a device that has not synced yet. Previously, restoring an old backup right after signing in on a new device could put old versions back everywhere.
 - A backup with an item that is too long to sync can be restored, and a damaged item no longer makes the whole file unusable: it is left out and the message says so. If restoring fails halfway, nothing is changed.
+- Writing stays smooth with thousands of notes. Previously every save made typing stall, by about half a second with 5,000 notes; the notes list also opens faster.
 - Dialogs are now named by their title, so screen readers announce which dialog opened.
 - Deck study options form: each invalid field now shows its own message under it, is marked invalid for assistive technology (with the message and the "leave blank" hint linked as its description), and receives focus after a failed save. Previously one combined message appeared at the bottom of the form.
 - Task list checkboxes in the note preview are named after their task text, so screen readers announce which item a checkbox ticks instead of a generic "Mark task as done" for every item.
