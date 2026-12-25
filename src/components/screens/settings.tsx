@@ -127,7 +127,7 @@ export function SettingsScreen() {
     try {
       const { notes, skipped } = parseImportSources(await readFiles(files));
       const summary = await importNotes(db, notes, { skipped });
-      notify(describeImport(summary), { tone: summary.notes > 0 ? "success" : "info" });
+      notify(describeImport(summary), { tone: summary.notes + summary.completed > 0 ? "success" : "info" });
     } catch {
       notify("Those files could not be imported.", { tone: "error" });
     } finally {
@@ -264,7 +264,7 @@ export function SettingsScreen() {
               <p className="font-medium">Import Markdown</p>
               <p className="text-muted">
                 .md files, a folder (such as an Obsidian vault) or a zip. Folders become notebooks; front matter titles, tags and
-                dates are kept.
+                dates are kept, and so are images the notes show, if they come along.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -279,7 +279,7 @@ export function SettingsScreen() {
               ref={markdownFiles}
               type="file"
               multiple
-              accept=".md,.markdown,.mdown,.txt,.zip,text/markdown,text/plain,application/zip"
+              accept=".md,.markdown,.mdown,.txt,.zip,text/markdown,text/plain,application/zip,.png,.jpg,.jpeg,.gif,.webp,.avif"
               className="hidden"
               aria-label="Markdown files to import"
               onChange={(e) => void importMarkdown(e, "md-files")}

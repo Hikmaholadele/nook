@@ -14,10 +14,22 @@ import {
   parseImportSources,
   parseMarkdownFile,
   readFiles,
+  type ImportSummary,
 } from "./markdown";
 
 const fresh = () => new NookDB(`import-${Math.random()}`);
 const NOW = Date.UTC(2026, 11, 17);
+const NOTHING: ImportSummary = {
+  notes: 0,
+  notebooks: 0,
+  tags: 0,
+  duplicates: 0,
+  skipped: 0,
+  completed: 0,
+  images: 0,
+  imagesMissing: 0,
+  imagesOverLimit: 0,
+};
 
 describe("parseFrontMatter", () => {
   it("reads scalars, quoted strings, inline lists and block lists", () => {
@@ -161,7 +173,7 @@ describe("importNotes", () => {
       NOW,
     );
     const summary = await importNotes(db, notes, { skipped, now: NOW });
-    expect(summary).toEqual({ notes: 4, notebooks: 2, tags: 1, duplicates: 0, skipped: 0 });
+    expect(summary).toEqual({ ...NOTHING, notes: 4, notebooks: 2, tags: 1 });
 
     const notebooks = await live(db, "notebooks");
     const projects = notebooks.find((n) => n.name === "Projects");
@@ -211,7 +223,7 @@ describe("importNotes", () => {
 });
 
 describe("readFiles", () => {
-  it("uses folder-relative paths and does not read files that cannot be imported", async () => {
+  it("uses folder-relative paths, does not read files that cannot be imported and leaves images unread", async () => {
     const inFolder = new File(["Hi"], "a.md");
     Object.defineProperty(inFolder, "webkitRelativePath", { value: "Vault/a.md" });
     const sources = await readFiles([
@@ -223,10 +235,11 @@ describe("readFiles", () => {
     ]);
     expect(sources.map((s) => [s.path, s.data === null ? null : typeof s.data])).toEqual([
       ["Vault/a.md", "string"],
-      ["pic.png", null],
+      ["pic.png", "object"],
       ["notes.zip", "object"],
       ["huge.md", null],
     ]);
+    expect(sources[1].data).toBeInstanceOf(File);
   });
 
   it("does not read zips over the import size limit", async () => {
@@ -238,15 +251,24 @@ describe("readFiles", () => {
 
 describe("describeImport", () => {
   it("summarises the result in words", () => {
-    expect(describeImport({ notes: 3, notebooks: 1, tags: 2, duplicates: 1, skipped: 2 })).toBe(
+    expect(describeImport({ ...NOTHING, notes: 3, notebooks: 1, tags: 2, duplicates: 1, skipped: 2 })).toBe(
       "Imported 3 notes, 1 new notebook, 2 new tags. 1 note already existed. 2 files skipped.",
     );
-    expect(describeImport({ notes: 1, notebooks: 0, tags: 0, duplicates: 0, skipped: 0 })).toBe("Imported 1 note.");
-    expect(describeImport({ notes: 0, notebooks: 0, tags: 0, duplicates: 2, skipped: 1 })).toBe(
+    expect(describeImport({ ...NOTHING, notes: 1, notebooks: 0, tags: 0, duplicates: 0, skipped: 0 })).toBe("Imported 1 note.");
+    expect(describeImport({ ...NOTHING, notes: 0, notebooks: 0, tags: 0, duplicates: 2, skipped: 1 })).toBe(
       "Nothing new to import: 2 notes already existed. 1 file skipped.",
     );
-    expect(describeImport({ notes: 0, notebooks: 0, tags: 0, duplicates: 0, skipped: 4 })).toBe(
+    expect(describeImport({ ...NOTHING, notes: 0, notebooks: 0, tags: 0, duplicates: 0, skipped: 4 })).toBe(
       "No Markdown notes found (4 files skipped).",
+    );
+    expect(describeImport({ ...NOTHING, notes: 2, images: 3, imagesMissing: 1, imagesOverLimit: 2 })).toBe(
+      "Imported 2 notes, 3 images. 1 image could not be found or read. 2 images left out: image storage is full.",
+    );
+    expect(describeImport({ ...NOTHING, completed: 1, images: 1, duplicates: 2 })).toBe(
+      "Added images to 1 earlier note. 2 notes already existed.",
+    );
+    expect(describeImport({ ...NOTHING, notes: 1, completed: 1, images: 1 })).toBe(
+      "Imported 1 note, 1 image. Added images to 1 earlier note.",
     );
   });
 });

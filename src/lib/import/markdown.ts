@@ -1,12 +1,26 @@
 import { unzipSync } from "fflate";
+import { saveNoteText } from "../actions";
+import { MAX_ACCOUNT_IMAGE_BYTES, type PreparedImage } from "../attachments/image";
+import { addAttachments } from "../attachments/store";
 import type { NookDB } from "../local/db";
 import { live, save } from "../local/repo";
 import { noteTagId, syncFields, type Note, type NoteTag, type Notebook, type Tag } from "../model";
+import {
+  ImageIndex,
+  MAX_SOURCE_IMAGE_BYTES,
+  hasImageExtension,
+  imageRefs,
+  prepareImages,
+  refKey,
+  replaceImageRefs,
+  type ImportImage,
+} from "./images";
 
 /**
  * Markdown import. Reads .md files (loose, from a picked folder, or inside a
  * zip such as Nook's own Markdown export), turns folders into notebooks and
- * YAML front matter into titles, tags and creation dates.
+ * YAML front matter into titles, tags and creation dates. Images the notes
+ * refer to by path are stored as attachments (see images.ts).
  */
 
 export const NOTE_EXTENSIONS = [".md", ".markdown", ".mdown", ".txt"] as const;
@@ -24,8 +38,11 @@ const TAG_MAX = 64;
 export interface ImportSource {
   /** Path relative to what the person picked, e.g. "Vault/Work/plan.md". */
   path: string;
-  /** File contents, or null for a file that was not read because it cannot be imported. */
-  data: Uint8Array | string | null;
+  /**
+   * File contents, or null for a file that was not read because it cannot be
+   * imported. Images are given unread, as only those in use are needed.
+   */
+  data: Uint8Array | string | Blob | null;
 }
 
 export interface ParsedNote {
@@ -35,6 +52,8 @@ export interface ParsedNote {
   content: string;
   tags: string[];
   createdAt: number | null;
+  /** Image files the content refers to, by {@link refKey}. */
+  images?: Map<string, ImportImage>;
 }
 
 export interface ImportSummary {
@@ -43,8 +62,16 @@ export interface ImportSummary {
   tags: number;
   /** Notes identical to one already in the same notebook. */
   duplicates: number;
-  /** Files that were not Markdown, were too large, or went over the limits. */
+  /** Files that were not Markdown or an image in use, were too large, or went over the limits. */
   skipped: number;
+  /** Notes imported before without their images, which have them now. */
+  completed: number;
+  /** Images added. */
+  images: number;
+  /** Images that notes refer to but that were not among the files, or could not be read. */
+  imagesMissing: number;
+  /** Images left out because there is no storage left for them. */
+  imagesOverLimit: number;
 }
 
 type FrontMatterValue = string | string[];
@@ -205,27 +232,39 @@ const byteLength = (data: Uint8Array | string) => (typeof data === "string" ? ne
 /**
  * Expands zips and parses every Markdown file. Files that are not notes,
  * notes over {@link MAX_NOTE_BYTES}, and anything past the import limits are
- * counted as skipped instead of failing the whole import.
+ * counted as skipped instead of failing the whole import. Notes come with
+ * the image files they refer to. Those in a zip belong to the notes in that
+ * zip, all others to the notes picked with them.
  */
 export function parseImportSources(sources: ImportSource[], now = Date.now()): { notes: ParsedNote[]; skipped: number } {
   const notes: ParsedNote[] = [];
   let skipped = 0;
   let zipBytes = 0;
+  const looseNotes: PlacedNote[] = [];
+  const looseImages = new ImageIndex<ImportImage>(!sources.some((s) => /[\\/]/.test(s.path)));
+  let looseImageCount = 0;
 
-  const add = (path: string, data: Uint8Array | string | null) => {
+  const add = (path: string, data: Uint8Array | string | null, placed: PlacedNote[]) => {
     if (data === null || notes.length >= MAX_IMPORT_FILES || byteLength(data) > MAX_NOTE_BYTES) {
       skipped++;
       return;
     }
     const note = parseMarkdownFile(path, toText(data), now);
-    if (note) notes.push(note);
-    else skipped++;
+    if (note) {
+      notes.push(note);
+      placed.push({ path, note });
+    } else skipped++;
   };
 
   for (const source of sources) {
     if (isHiddenPath(source.path)) continue;
+    if (source.data instanceof Blob) {
+      looseImages.add(source.path, { name: fileName(source.path), data: source.data });
+      looseImageCount++;
+      continue;
+    }
     if (!isZip(source.path)) {
-      add(source.path, source.data);
+      add(source.path, source.data, looseNotes);
       continue;
     }
     if (source.data === null || typeof source.data === "string") {
@@ -233,11 +272,18 @@ export function parseImportSources(sources: ImportSource[], now = Date.now()): {
       continue;
     }
     let entries: Record<string, Uint8Array>;
+    const zipImages = new ImageIndex<string>();
+    let zipImageCount = 0;
     try {
       entries = unzipSync(source.data, {
         // Decide from the zip's directory, before anything is inflated.
         filter: (file) => {
           if (file.name.endsWith("/") || isHiddenPath(file.name)) return false;
+          if (hasImageExtension(file.name) && file.originalSize <= MAX_SOURCE_IMAGE_BYTES) {
+            zipImages.add(file.name, file.name);
+            zipImageCount++;
+            return false;
+          }
           const ok =
             hasNoteExtension(file.name) &&
             file.originalSize <= MAX_NOTE_BYTES &&
@@ -251,9 +297,62 @@ export function parseImportSources(sources: ImportSource[], now = Date.now()): {
       skipped++;
       continue;
     }
-    for (const [name, data] of Object.entries(entries)) add(name, data);
+    const placed: PlacedNote[] = [];
+    for (const [name, data] of Object.entries(entries)) add(name, data, placed);
+
+    // Now that the notes are known, take out only the images they use.
+    const wanted = attachImages(placed, zipImages);
+    const images = readZipImages(source.data, new Set(wanted.flatMap((w) => [...w.files.values()])), (size) => {
+      if (zipBytes + size > MAX_IMPORT_BYTES) return false;
+      zipBytes += size;
+      return true;
+    });
+    for (const { note, files } of wanted) {
+      note.images = new Map([...files].flatMap(([key, name]) => (images.has(name) ? [[key, images.get(name)!]] : [])));
+    }
+    skipped += zipImageCount - new Set(wanted.flatMap((w) => [...w.files.values()])).size;
   }
+
+  const wanted = attachImages(looseNotes, looseImages);
+  for (const { note, files } of wanted) note.images = files;
+  skipped += looseImageCount - new Set(wanted.flatMap((w) => [...w.files.values()])).size;
   return { notes, skipped };
+}
+
+interface PlacedNote {
+  path: string;
+  note: ParsedNote;
+}
+
+const fileName = (path: string) => segments(path).pop() ?? path;
+
+/** The files each note's images refer to, for the notes that have any. */
+function attachImages<T>(placed: PlacedNote[], index: ImageIndex<T>): { note: ParsedNote; files: Map<string, T> }[] {
+  return placed.flatMap(({ path, note }) => {
+    const files = new Map<string, T>();
+    for (const ref of imageRefs(note.content)) {
+      const file = index.find(path, ref);
+      if (file) files.set(refKey(ref), file);
+    }
+    return files.size > 0 ? [{ note, files }] : [];
+  });
+}
+
+/** Reads the named images from a zip, as far as `accept` allows their sizes. */
+function readZipImages(zip: Uint8Array, names: Set<string>, accept: (size: number) => boolean): Map<string, ImportImage> {
+  if (names.size === 0) return new Map();
+  try {
+    const entries = unzipSync(zip, { filter: (file) => names.has(file.name) && accept(file.originalSize) });
+    return new Map(
+      Object.entries(entries).map(([name, data]) => [
+        name,
+        { name: fileName(name), data: new Blob([data as Uint8Array<ArrayBuffer>]) },
+      ]),
+    );
+  } catch {
+    // A damaged image: the notes are still worth having.
+    return new Map();
+  }
 }
 
 const notebookKey = (parentId: string | null, name: string) => `${parentId ?? ""}\u0000${lower(name.trim())}`;
@@ -263,16 +362,67 @@ const noteKey = (notebookId: string | null, title: string, content: string) => `
  * Saves parsed notes. Folders reuse existing notebooks with the same name
  * (case-insensitive) under the same parent, tags reuse existing tags, and a
  * note identical to one already in its notebook is skipped, so importing
- * the same files twice does not duplicate them. Everything is queued to sync.
+ * the same files twice does not duplicate them. If such a note was imported
+ * without its images, it gets them. Everything is queued to sync.
  */
 export async function importNotes(
   db: NookDB,
   parsed: ParsedNote[],
-  options: { skipped?: number; now?: number } = {},
+  options: {
+    skipped?: number;
+    now?: number;
+    /** Makes an image fit for storing. Only the browser can, so tests bring their own. */
+    prepareImage?: (file: Blob) => Promise<PreparedImage>;
+    imageLimit?: number;
+  } = {},
 ): Promise<ImportSummary> {
   const now = options.now ?? Date.now();
-  const summary: ImportSummary = { notes: 0, notebooks: 0, tags: 0, duplicates: 0, skipped: options.skipped ?? 0 };
+  const summary: ImportSummary = {
+    notes: 0,
+    notebooks: 0,
+    tags: 0,
+    duplicates: 0,
+    skipped: options.skipped ?? 0,
+    completed: 0,
+    images: 0,
+    imagesMissing: 0,
+    imagesOverLimit: 0,
+  };
   if (parsed.length === 0) return summary;
+
+  // Before looking at what exists, as this can take a while.
+  const prepared = await prepareImages(
+    db,
+    parsed.flatMap((n) => [...(n.images?.values() ?? [])]),
+    options.imageLimit ?? MAX_ACCOUNT_IMAGE_BYTES,
+    options.prepareImage,
+  );
+  const unsaved = new Map([...prepared.values()].flatMap((p) => (p.status === "new" ? [[p.id, p] as const] : [])));
+  const usedImages = new Set<string>();
+
+  /** The note's text with its images stored, and what to report once it is saved. */
+  const withImages = (item: ParsedNote) => {
+    const ids: string[] = [];
+    const missing = new Set<string>();
+    const overLimit = new Set<string>();
+    const content = replaceImageRefs(item.content, (ref) => {
+      const key = refKey(ref);
+      const file = item.images?.get(key);
+      const result = file && prepared.get(file);
+      if (result?.status === "stored" || result?.status === "new") {
+        ids.push(result.id);
+        return result.id;
+      }
+      (result?.status === "full" ? overLimit : missing).add(key);
+      return null;
+    });
+    const count = () => {
+      for (const id of ids) if (unsaved.has(id)) usedImages.add(id);
+      summary.imagesMissing += missing.size;
+      summary.imagesOverLimit += overLimit.size;
+    };
+    return { content, count };
+  };
 
   const [notebooks, existingNotes, tags] = await Promise.all([live(db, "notebooks"), live(db, "notes"), live(db, "tags")]);
 
@@ -311,24 +461,34 @@ export async function importNotes(
     return tag;
   };
 
-  const seen = new Set(existingNotes.map((n) => noteKey(n.notebookId, n.title, n.content)));
+  const seen = new Map<string, Note | null>(existingNotes.map((n) => [noteKey(n.notebookId, n.title, n.content), n]));
+  const completed: { id: string; title: string; before: string; after: string }[] = [];
   const newNotes: Note[] = [];
   const newLinks: NoteTag[] = [];
 
   for (const item of parsed) {
     const notebookId = notebookFor(item.folders);
-    const key = noteKey(notebookId, item.title, item.content);
+    const { content, count } = withImages(item);
+    const key = noteKey(notebookId, item.title, content);
     if (seen.has(key)) {
       summary.duplicates++;
       continue;
     }
-    seen.add(key);
+    count();
+    const bare = noteKey(notebookId, item.title, item.content);
+    const earlier = seen.get(bare);
+    seen.set(key, null);
+    if (earlier) {
+      seen.delete(bare);
+      completed.push({ id: earlier.id, title: item.title, before: item.content, after: content });
+      continue;
+    }
     const note: Note = {
       ...syncFields(now),
       createdAt: item.createdAt ?? now,
       notebookId,
       title: item.title,
-      content: item.content,
+      content,
       pinned: false,
       archived: false,
     };
@@ -339,25 +499,36 @@ export async function importNotes(
     }
   }
 
-  // Parents before children and tags before links, so a sync that runs
-  // between these writes never sees a dangling reference.
+  // Parents before children, tags before links and images before notes, so a
+  // sync that runs between these writes never sees a dangling reference.
+  if (usedImages.size) await addAttachments(db, [...usedImages].map((id) => unsaved.get(id)!));
   if (newNotebooks.length) await save(db, "notebooks", newNotebooks);
   if (newTags.length) await save(db, "tags", newTags);
   if (newNotes.length) await save(db, "notes", newNotes);
   if (newLinks.length) await save(db, "noteTags", newLinks);
 
+  for (const { id, title, before, after } of completed) {
+    await saveNoteText(db, id, { title, content: before }, { title, content: after });
+  }
+
   summary.notes = newNotes.length;
+  summary.completed = completed.length;
+  summary.images = usedImages.size;
   summary.notebooks = newNotebooks.length;
   summary.tags = newTags.length;
   return summary;
 }
 
-/** Reads picked files (or a picked folder) into import sources. */
+/** Reads picked files (or a picked folder) into import sources. Images are passed on without reading them. */
 export async function readFiles(files: Iterable<File>): Promise<ImportSource[]> {
   const sources: ImportSource[] = [];
   for (const file of files) {
     const path = file.webkitRelativePath || file.name;
     if (isHiddenPath(path)) continue;
+    if (hasImageExtension(path)) {
+      sources.push({ path, data: file.size > MAX_SOURCE_IMAGE_BYTES ? null : file });
+      continue;
+    }
     const zip = isZip(path);
     // Skip what will be rejected anyway without reading it into memory.
     const tooLarge = file.size > (zip ? MAX_IMPORT_BYTES : MAX_NOTE_BYTES);
@@ -373,15 +544,21 @@ export async function readFiles(files: Iterable<File>): Promise<ImportSource[]> 
 /** Human-readable result of an import, for a toast. */
 export function describeImport(s: ImportSummary): string {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  if (s.notes === 0 && s.duplicates === 0) {
+  if (s.notes === 0 && s.duplicates === 0 && s.completed === 0) {
     return s.skipped > 0 ? `No Markdown notes found (${plural(s.skipped, "file")} skipped).` : "No Markdown notes found.";
   }
-  const skippedText = s.skipped ? ` ${plural(s.skipped, "file")} skipped.` : "";
-  if (s.notes === 0) return `Nothing new to import: ${plural(s.duplicates, "note")} already existed.${skippedText}`;
-  const parts = [`Imported ${plural(s.notes, "note")}`];
+  let rest = s.skipped ? ` ${plural(s.skipped, "file")} skipped.` : "";
+  if (s.imagesMissing) rest += ` ${plural(s.imagesMissing, "image")} could not be found or read.`;
+  if (s.imagesOverLimit) rest += ` ${plural(s.imagesOverLimit, "image")} left out: image storage is full.`;
+  if (s.notes === 0 && s.completed === 0) {
+    return `Nothing new to import: ${plural(s.duplicates, "note")} already existed.${rest}`;
+  }
+  const parts = [s.notes ? `Imported ${plural(s.notes, "note")}` : `Added images to ${plural(s.completed, "earlier note")}`];
+  if (s.notes && s.images) parts.push(plural(s.images, "image"));
   if (s.notebooks) parts.push(`${plural(s.notebooks, "new notebook")}`);
   if (s.tags) parts.push(`${plural(s.tags, "new tag")}`);
   let text = parts.join(", ") + ".";
+  if (s.notes && s.completed) text += ` Added images to ${plural(s.completed, "earlier note")}.`;
   if (s.duplicates) text += ` ${plural(s.duplicates, "note")} already existed.`;
-  return text + skippedText;
+  return text + rest;
 }

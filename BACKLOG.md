@@ -10,4 +10,3 @@ Smaller items and ideas not yet scheduled on the roadmap.
 - Export a deck as CSV
 - Prefetch link titles when saving a bookmark (server-side fetch with timeouts)
 - Reduce IndexedDB scans with compound indexes as data grows
-- Import images referenced by Markdown files (Obsidian vaults, Nook's own zip export)

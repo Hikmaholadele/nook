@@ -8,13 +8,14 @@ import { safeFileName } from "../text";
 /** Unreferenced images are kept this long, in case the edit using them has not synced here yet. */
 export const UNUSED_GRACE_MS = 24 * 60 * 60 * 1000;
 
-/** Stores images on this device and queues them for upload. Records come back in input order. */
+/** Stores images on this device and queues them for upload. Records come back in input order, with the `id` given, if any. */
 export async function addAttachments(
   db: NookDB,
-  images: { name: string; image: PreparedImage }[],
+  images: { id?: string; name: string; image: PreparedImage }[],
 ): Promise<Attachment[]> {
-  const records = images.map(({ name, image }) => ({
+  const records = images.map(({ id, name, image }) => ({
     ...syncFields(),
+    ...(id && { id }),
     name: name.slice(0, 200),
     type: image.type,
     size: image.data.byteLength,
