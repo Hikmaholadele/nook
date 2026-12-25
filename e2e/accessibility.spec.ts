@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, noteInList, test, writeNote } from "./helpers";
+import { expect, noteInList, restoreStudyHistory, test, writeNote } from "./helpers";
 
 /**
  * Automated accessibility checks of every screen and dialog, in the light and
@@ -143,6 +143,18 @@ test("study", async ({ page, account }) => {
   await open(page, "Home");
   await expect(page.getByRole("heading", { name: "Last 14 days" })).toBeVisible();
   await check(page, "home with activity");
+});
+
+test("study charts", async ({ page, account }) => {
+  expect(account.email).toBeTruthy();
+  await restoreStudyHistory(page);
+  await open(page, "Study");
+  await expect(page.getByRole("heading", { name: "Retention by deck, last 30 days" })).toBeVisible();
+  await page.getByRole("group", { name: /^Reviews per day/ }).focus();
+  await check(page, "study with a history");
+  await page.getByRole("link", { name: "Verbs", exact: true }).last().click();
+  await expect(page.getByRole("heading", { name: "Retention, last 12 weeks" })).toBeVisible();
+  await check(page, "deck with a history");
 });
 
 test("saved links, search, settings and the command palette", async ({ page, account }) => {

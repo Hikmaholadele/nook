@@ -6,6 +6,7 @@ import { Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEve
 import { ArrowLeft, Brain, FileText, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
+import { RetentionHistory } from "@/components/study/deck-retention";
 import { useStudyData } from "@/components/study/use-study-data";
 import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
@@ -43,7 +44,7 @@ function DeckView() {
   const router = useRouter();
   const notify = useToast();
   const params = useSearchParams();
-  const { decks, cards, loaded } = useStudyData();
+  const { decks, cards, logs, deckOf, loaded } = useStudyData();
   const now = useNow();
   const cardParam = params.get("card");
   const deckId = params.get("id") ?? cards.find((c) => c.id === cardParam)?.deckId ?? null;
@@ -123,6 +124,8 @@ function DeckView() {
           </Link>
         </div>
       </div>
+
+      <RetentionHistory deckId={deck.id} deckOf={deckOf} logs={logs} now={now} />
 
       <div className="mt-6">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Filter ${deckCards.length} cards`} aria-label="Filter cards" />

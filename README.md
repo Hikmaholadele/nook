@@ -22,7 +22,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 - **Full-text search**: across notes, saved links and cards, with prefix matching, typo tolerance, highlighted snippets and notebook, tag and type filters. A command palette (Ctrl/⌘+K) searches from anywhere.
 - **Flashcards**: decks and cards with Markdown on both sides. Write `Question :: Answer` or `Q:` / `A:` lines in a note and generate cards from it; duplicates are skipped. Cloze deletions (`The {{c1::answer}} is hidden`) make one card per number, from a note or the deck's card dialog.
 - **Spaced repetition**: an SM-2-family scheduler with learning and relearning steps, ease adjustments, overdue credit and daily limits. Each deck can set its own daily limits and learning steps. Keyboard-driven review sessions with undo.
-- **Progress**: due counts, streaks, retention, a 30-day review history and a 7-day forecast.
+- **Progress**: due counts, streaks, retention, a 30-day review history, a 7-day forecast, a heatmap of the past year, and retention for each deck, by week on the deck's page.
 - **Bookmarks**: save links with notes and tags, and keep a reading list.
 - **Offline PWA**: installable; every screen reads from the on-device database, and changes sync in the background. Edits to the same note on two devices are merged.
 - **Import, export and backup**: import Markdown files, a folder (an Obsidian vault, for example) or a zip, with folders becoming notebooks and front matter titles, tags and dates kept; full JSON backup and restore (merge, never overwriting newer edits); and Markdown export of all notes as a zip of notebook folders.

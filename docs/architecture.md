@@ -126,6 +126,8 @@ With Cache Components on, Next.js hides a screen when you leave it instead of un
 
 `src/lib/srs/queue.ts` builds the daily queue (learning, then most-overdue reviews, then new cards), applies daily limits minus what was already studied today, and computes statistics (streak, retention, history, forecast) in the user's local time zone.
 
+`src/lib/srs/insights.ts` computes the charts that look further back, from the same `reviewLogs`: reviews per day for the past year, and retention per deck and per week. A log only names its card, so the deck comes from the card, including deleted cards, whose answers still belong to the deck's history. The heatmap's shades are equal steps up to the 90th percentile of the days with reviews, so one very long day does not wash out the others. Retention counts answers to cards in the review state (`testsMemory()` in `queue.ts`), everywhere it is shown.
+
 `src/lib/srs/deck-options.ts` layers per-deck study options over these defaults. A deck can set its own new-card and review limits and its own learning and relearning steps (stored on the deck record, so they sync like any other change; `null` means "use the default"). Studying one deck applies that deck's limits. Studying all decks applies each deck's limits and caps the total with the global limits from Settings. Every card is scheduled with its own deck's steps, also in an all-decks session.
 
 ## Keyboard shortcuts
