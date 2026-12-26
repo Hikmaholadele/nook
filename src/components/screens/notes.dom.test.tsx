@@ -19,7 +19,16 @@ const toasts: { message: string; undo?: () => void }[] = [];
 const notify = (message: string, opts?: { action?: { run: () => void } }) =>
   void toasts.push({ message, undo: opts?.action?.run });
 vi.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => params }));
-vi.mock("@/components/app-provider", () => ({ useDb: () => db }));
+vi.mock("@/components/app-provider", async () => {
+  const { useState } = await import("react");
+  return {
+    useDb: () => db,
+    useApp: () => {
+      const [settings, setSettings] = useState({ noteSort: "updated" });
+      return { db, settings, updateSettings: (s: Partial<typeof settings>) => setSettings((prev) => ({ ...prev, ...s })) };
+    },
+  };
+});
 vi.mock("@/components/toast", () => ({ useToast: () => notify }));
 
 let container: HTMLDivElement;
@@ -79,6 +88,32 @@ const click = (el: Element, init: MouseEventInit = {}) =>
   act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })));
 const press = (el: Element, key: string, init: KeyboardEventInit = {}) =>
   act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })));
+
+const shownTitles = () => rows().map((r) => r.querySelector("p")!.textContent);
+function sortBy(value: string) {
+  const select = list().querySelector<HTMLSelectElement>('select[aria-label="Sort notes by"]')!;
+  act(() => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+it("sorts the list, keeps what is selected, and selects ranges in the order shown", () => {
+  expect(shownTitles()).toEqual(["Four", "Three", "Two", "One"]);
+  click(row("Four"), { ctrlKey: true });
+  sortBy("title");
+  expect(shownTitles()).toEqual(["Four", "One", "Three", "Two"]);
+  expect(checked()).toEqual(["Four"]);
+  click(row("Three"), { shiftKey: true });
+  expect(checked()).toEqual(["Four", "One", "Three"]);
+});
+
+it("shows when notes were created while sorted by that", async () => {
+  await db.notes.update(notes[0].id, { createdAt: Date.now() + 1000 });
+  sortBy("created");
+  await until(() => shownTitles()[0] === "One");
+  expect(row("One").textContent).toContain("Created just now");
+});
 
 describe("selecting notes", () => {
   it("opens a note on a plain click and selects with the button, Ctrl and Shift", () => {

@@ -61,3 +61,23 @@ test("a trashed note can be brought back, by undo or from the trash", async ({ p
   await page.goto("/app/notes");
   await expect(noteInList(page, "Shopping")).toBeVisible();
 });
+
+test("the notes list can be sorted, and stays that way", async ({ page }) => {
+  for (const title of ["Atoms", "Lecture 10", "Lecture 2"]) await writeNote(page, title, "Text");
+  const titles = page.getByRole("region", { name: "Notes" }).getByRole("listitem").locator("p:first-child");
+  await expect(titles).toHaveText(["Lecture 2", "Lecture 10", "Atoms"]); // edited last first
+
+  await page.getByRole("combobox", { name: "Sort notes by" }).selectOption("Date created");
+  await noteInList(page, "Lecture 10").getByRole("button").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Lecture 10"); // open, so safe to type
+  await page.getByRole("textbox", { name: "Note content" }).fill("Edited");
+  await expect(noteInList(page, "Lecture 10")).toContainText("Edited");
+  await expect(titles).toHaveText(["Lecture 2", "Lecture 10", "Atoms"]);
+
+  await page.getByRole("combobox", { name: "Sort notes by" }).selectOption("Title");
+  await expect(titles).toHaveText(["Atoms", "Lecture 2", "Lecture 10"]);
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Sort notes by" })).toHaveValue("title");
+  await writeNote(page, "Botany", "Text");
+  await expect(titles).toHaveText(["Atoms", "Botany", "Lecture 2", "Lecture 10"]);
+});

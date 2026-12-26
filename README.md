@@ -16,7 +16,7 @@ Nook brings your notes, saved resources and study cards into one calm place, and
 - **Markdown notes**: write, split or preview modes; toolbar and shortcuts; GitHub-flavoured Markdown (tables, task lists you can tick straight from the preview); list continuation; autosave.
 - **Images**: add them from the toolbar, by pasting or by dropping; they work offline, sync between devices and come along in backups and exports.
 - **Version history**: earlier texts of a note are kept as you edit, on every device and offline; see what changed since and restore any of them.
-- **Organisation**: nested notebooks (folders) you can reorder and nest by drag and drop or from the keyboard, notes you can drag into a notebook, coloured tags, pinning, archive, trash with undo.
+- **Organisation**: nested notebooks (folders) you can reorder and nest by drag and drop or from the keyboard, notes you can drag into a notebook, coloured tags, pinning, sorting by last edit, creation date or title, archive, trash with undo.
 - **Linked notes**: `[[Note title]]` links between notes, with a "Linked from" backlinks list.
 - **Bulk actions**: select several notes to move, tag, pin, archive, trash or restore them together, with undo.
 - **Full-text search**: across notes, saved links and cards, with prefix matching, typo tolerance, highlighted snippets and notebook, tag and type filters. A command palette (Ctrl/⌘+K) searches from anywhere.

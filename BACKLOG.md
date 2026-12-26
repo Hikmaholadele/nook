@@ -5,7 +5,6 @@ Smaller items and ideas not yet scheduled on the roadmap.
 - Show sync conflicts that were resolved in favour of another device
 - "Study this note's cards" button in the note editor
 - Remember collapsed state of notebooks between visits
-- Sort options for the notes list (title, created, updated)
 - Suspend and bury buttons during a review session
 - Export a deck as CSV
 - Prefetch link titles when saving a bookmark (server-side fetch with timeouts)

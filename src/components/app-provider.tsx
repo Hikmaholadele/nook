@@ -18,6 +18,7 @@ import { signInHref } from "@/lib/links";
 import { NookDB, databaseName } from "@/lib/local/db";
 import { onLocalChange } from "@/lib/local/repo";
 import type { AnyRecord } from "@/lib/model";
+import { DEFAULT_NOTE_SORT, isNoteSort, type NoteSort } from "@/lib/note-sort";
 import { DEFAULT_LIMITS, type StudyLimits } from "@/lib/srs/queue";
 import { SingleFlight } from "@/lib/single-flight";
 import { SyncAuthError, syncOnce } from "@/lib/sync/client";
@@ -30,6 +31,8 @@ export type SyncState = "idle" | "syncing" | "offline" | "error";
 export interface Settings {
   limits: StudyLimits;
   theme: "system" | "light" | "dark";
+  /** Order of the notes list. */
+  noteSort: NoteSort;
 }
 
 interface AppContextValue {
@@ -62,7 +65,7 @@ export function useDb(): NookDB {
 const SETTINGS_KEY = "nook:settings";
 
 function loadSettings(): Settings {
-  const defaults: Settings = { limits: DEFAULT_LIMITS, theme: "system" };
+  const defaults: Settings = { limits: DEFAULT_LIMITS, theme: "system", noteSort: DEFAULT_NOTE_SORT };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
     return {
@@ -70,6 +73,7 @@ function loadSettings(): Settings {
       ...saved,
       limits: { ...defaults.limits, ...saved.limits },
       theme: localStorage.getItem("nook:theme") ?? saved.theme ?? defaults.theme,
+      noteSort: isNoteSort(saved.noteSort) ? saved.noteSort : defaults.noteSort,
     };
   } catch {
     return defaults;
