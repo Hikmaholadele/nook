@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { AuthRequestError, login, register } from "@/lib/auth-client";
+import { returnPath, signInHref } from "@/lib/links";
 import { AuthCard, FormError } from "./auth-card";
 import { PasswordInput } from "./password-input";
 import { Button, Input, Label, Spinner } from "./ui";
+
+/** The address changes only by navigation, which renders the form again. */
+const subscribeToNothing = () => () => {};
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
@@ -14,6 +18,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const [busy, setBusy] = useState(false);
   const isRegister = mode === "register";
+  // The page to return to is unknown while rendering on the server.
+  const returnTo = useSyncExternalStore(subscribeToNothing, () => returnPath(window.location.search), () => "/app");
+  const { search } = new URL(signInHref(returnTo), "http://nook.invalid");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -26,7 +33,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     try {
       if (isRegister) await register(String(form.get("name") ?? ""), email, password);
       else await login(email, password);
-      router.replace("/app");
+      router.replace(returnTo);
     } catch (err) {
       if (err instanceof AuthRequestError) {
         setError(err.message);
@@ -46,7 +53,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       footer={
         <>
           {isRegister ? "Already have an account? " : "New to Nook? "}
-          <Link href={isRegister ? "/login" : "/register"} className="font-medium text-accent hover:underline">
+          <Link href={`${isRegister ? "/login" : "/register"}${search}`} className="font-medium text-accent hover:underline">
             {isRegister ? "Sign in" : "Create an account"}
           </Link>
         </>

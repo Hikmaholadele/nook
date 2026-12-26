@@ -5,7 +5,8 @@
  * - Build assets under /_next/static are content-hashed: cache first.
  * - API calls are never cached; the app queues changes and syncs later.
  */
-const VERSION = "nook-v1";
+// Raise this when a file in STATIC changes: those are only fetched once per version.
+const VERSION = "nook-v2";
 const PAGES = [
   "/",
   "/login",
