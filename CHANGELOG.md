@@ -37,6 +37,8 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Opening a link to a page in Nook while signed out goes to that page after signing in or signing up. Previously it always ended on the start page.
 - On phones, a deck with a long name no longer pushes the deck list past the edge of the Study page.
 - Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
+- Holding a key down during a review acts on one card only. Previously holding Space or Enter kept showing answers and rating them Good, card after card.
+- Pressing Undo twice in quick succession during a review no longer skips an answer: previously the earlier answer stayed as it was but could no longer be undone.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.
 - Tags can be edited with the keyboard and on touch screens: choose a tag in the sidebar, then the button next to the "Tags" heading. Previously this needed a double-click or right-click.

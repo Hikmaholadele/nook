@@ -143,6 +143,8 @@ function ReviewSession() {
       if (how === "skip") await skipCard(db, current);
       else await update(db, "cards", current.id, { suspended: true });
       setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
+      // Undo brings the card back as a question.
+      setRevealedId((id) => (id === current.id ? null : id));
       setNotice(`${how === "skip" ? "Skipped until tomorrow" : "Suspended"}: ${excerpt(current.front, 80)}`);
       setBusy(false);
     },
@@ -151,13 +153,15 @@ function ReviewSession() {
 
   const undo = useCallback(async () => {
     const last = history.at(-1);
-    if (!last) return;
+    if (!last || busy) return;
+    setBusy(true);
     moveFocus.current = true;
     await undoAnswer(db, last.before, last.logId);
     setHistory((h) => h.slice(0, -1));
     setNotice("");
     if (last.logId) setAnswered((n) => Math.max(0, n - 1));
-  }, [history, db]);
+    setBusy(false);
+  }, [history, busy, db]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -167,6 +171,7 @@ function ReviewSession() {
       // Space and Enter also press buttons and follow links: a rating, Undo, or a link in the card.
       if ((e.key === " " || e.key === "Enter") && onOtherControl(e.target, showButton.current)) return;
       e.preventDefault();
+      if (e.repeat) return; // a key held down acts once, not on card after card
       if (action.type === "reveal") setRevealed(true);
       else if (action.type === "rate") void rate(action.rating);
       else if (action.type === "undo") void undo();

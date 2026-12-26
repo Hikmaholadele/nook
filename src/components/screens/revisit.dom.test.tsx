@@ -121,6 +121,70 @@ it("hides the answer when the same card comes straight back", async () => {
   expect(container.textContent).not.toContain("A1");
 });
 
+const press = (key: string, repeat = false) =>
+  act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true })));
+
+it("sets one card aside while a key is held down", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, ["Q1", "Q2", "Q3"].map((front) => ({ front, back: "A" })));
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  press("x");
+  await until(() => container.textContent!.includes("Suspended: Q1"));
+  press("x", true);
+  press("s", true);
+  await until(() => !button("Suspend card").disabled);
+  expect(await db.cards.filter((c) => c.suspended).count()).toBe(1);
+  expect(container.textContent).toContain("Suspended: Q1");
+  expect(button("Undo").disabled).toBe(false);
+});
+
+it("does not rate the card while the key that showed its answer is held down", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  press(" ");
+  await until(() => container.textContent!.includes("A1"));
+  press(" ", true);
+  await until(() => !button("Good").disabled);
+  expect(await db.reviewLogs.count()).toBe(0);
+  press(" ");
+  await until(() => !container.textContent!.includes("A1"));
+  expect(await db.reviewLogs.count()).toBe(1);
+});
+
+it("hides the answer of a card brought back after it was skipped", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  click("Show answer");
+  click("Skip until tomorrow");
+  await until(() => container.textContent!.includes("Session complete"));
+  click("Undo");
+  await until(() => button("Show answer") !== undefined);
+  expect(container.textContent).not.toContain("A1");
+});
+
+it("undoes one step at a time, however quickly it is asked", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, ["Q1", "Q2"].map((front) => ({ front, back: "A" })));
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+  for (const front of ["Q1", "Q2"]) {
+    press("x");
+    await until(() => container.textContent!.includes(`Suspended: ${front}`));
+  }
+  press("z");
+  press("z"); // while the first is still being saved
+  await until(() => container.querySelector("[aria-label=Question]")?.textContent === "Q2" && !button("Suspend card").disabled);
+  expect(button("Undo").disabled).toBe(false);
+  press("z");
+  await until(() => container.querySelector("[aria-label=Question]")?.textContent === "Q1");
+  expect(await db.cards.filter((c) => c.suspended).count()).toBe(0);
+});
+
 it("opens every card linked to, not only the first", async () => {
   const deck = await createDeck(db, "Animals");
   const [zebra, walrus] = await createCards(db, deck.id, [
