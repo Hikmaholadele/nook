@@ -121,9 +121,19 @@ export const SHORTCUTS = {
     description: "Rate Easy",
     combos: [{ key: "4" }],
   },
+  "review.skip": {
+    scope: "review",
+    description: "Skip the card until tomorrow",
+    combos: [{ key: "s" }],
+  },
+  "review.suspend": {
+    scope: "review",
+    description: "Suspend the card (resume it from its deck)",
+    combos: [{ key: "x" }],
+  },
   "review.undo": {
     scope: "review",
-    description: "Undo the last answer",
+    description: "Undo the last answer, skip or suspension",
     combos: [{ key: "z" }],
   },
   "forms.submit": {
@@ -196,7 +206,7 @@ export function selectionShortcut(e: KeyLike): "all" | "done" | null {
   return null;
 }
 
-export type ReviewAction = { type: "reveal" } | { type: "rate"; rating: Rating } | { type: "undo" };
+export type ReviewAction = { type: "reveal" } | { type: "rate"; rating: Rating } | { type: "skip" } | { type: "suspend" } | { type: "undo" };
 
 const RATING_SHORTCUTS: readonly [ShortcutId, Rating][] = [
   ["review.again", 1],
@@ -213,6 +223,8 @@ export function reviewShortcut(e: KeyLike, revealed: boolean): ReviewAction | nu
       if (matchesShortcut(id, e)) return { type: "rate", rating };
     }
   }
+  if (matchesShortcut("review.skip", e)) return { type: "skip" };
+  if (matchesShortcut("review.suspend", e)) return { type: "suspend" };
   if (matchesShortcut("review.undo", e)) return { type: "undo" };
   return null;
 }

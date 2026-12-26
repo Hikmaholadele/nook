@@ -19,6 +19,7 @@ import {
 import { mergeNote } from "./sync/note-merge";
 import { eraseHistory, keepVersion } from "./note-versions";
 import { planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
+import { startOfTomorrow } from "./srs/queue";
 import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
 /**
@@ -290,7 +291,15 @@ export async function answerCard(
   return { card: saved, logId: log.id };
 }
 
-/** Undoes the most recent answer by restoring the card's previous state. */
+/**
+ * Leaves a card out of today's reviews. Only its due date moves, so it keeps
+ * its place in the schedule, and the skip syncs like any other change.
+ */
+export async function skipCard(db: NookDB, card: Card, now = Date.now()): Promise<void> {
+  await update(db, "cards", card.id, { due: startOfTomorrow(now) });
+}
+
+/** Undoes an answer, a skip or a suspension by restoring the card's previous state. */
 export async function undoAnswer(db: NookDB, before: Card, logId: string | null): Promise<void> {
   await db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
     await save(db, "cards", before);

@@ -15,6 +15,13 @@ export function startOfDay(ts: number): number {
   return d.getTime();
 }
 
+/** Start of the next local calendar day. Not always 24 hours after this one's: clocks change. */
+export function startOfTomorrow(ts: number): number {
+  const d = new Date(startOfDay(ts));
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
 /** Local calendar day key such as "2026-12-15". */
 export function dayKey(ts: number): string {
   const d = new Date(ts);
@@ -41,7 +48,8 @@ export interface StudyQueue {
 /**
  * Builds today's study queue: due (re)learning cards first, then due reviews
  * (most overdue first), then new cards in creation order. Daily limits take
- * the reviews already done today into account.
+ * the reviews already done today into account. A new card is due when it is
+ * made, so only one skipped until tomorrow is not due yet.
  *
  * `limits` caps the queue as a whole. `perDeck` optionally caps individual
  * decks as well (see `deckLimitMap`); a card is only taken while both its
@@ -56,7 +64,7 @@ export function buildQueue(
   perDeck?: Map<string, StudyLimits>,
 ): StudyQueue {
   const todayStart = startOfDay(now);
-  const endOfToday = todayStart + DAY;
+  const endOfToday = startOfTomorrow(now);
   const inScope = cards.filter(
     (c) => isActive(c) && (!deckIds || deckIds.has(c.deckId)),
   );
@@ -111,7 +119,7 @@ export function buildQueue(
 
   const newBudget = Math.max(0, limits.newPerDay - newDoneToday);
   const fresh = take(
-    inScope.filter((c) => c.state === "new").sort((a, b) => a.createdAt - b.createdAt),
+    inScope.filter((c) => c.state === "new" && c.due < endOfToday).sort((a, b) => a.createdAt - b.createdAt),
     "new",
     newBudget,
   );

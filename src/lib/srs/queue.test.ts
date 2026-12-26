@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card, CardState, ReviewLog } from "../model";
-import { buildQueue, computeStats, dayKey, nextCard, startOfDay } from "./queue";
+import { buildQueue, computeStats, dayKey, nextCard, startOfDay, startOfTomorrow } from "./queue";
 import { DAY, MINUTE, initialSrsState } from "./scheduler";
 
 const NOW = new Date(2026, 11, 15, 12, 0, 0).getTime();
@@ -51,6 +51,19 @@ describe("buildQueue", () => {
     const q = buildQueue([fresh, r1, r2, learning, notDue], [], NOW);
     expect(q.cards.map((c) => c.id)).toEqual([learning.id, r2.id, r1.id, fresh.id]);
     expect(q.counts).toEqual({ learning: 1, review: 2, new: 1 });
+  });
+
+  it("leaves out cards of every kind skipped until tomorrow, and brings them back then", () => {
+    const due = startOfTomorrow(NOW);
+    const skipped = [card({ due }), card({ state: "learning", due }), card({ state: "review", interval: 3, due })];
+    expect(buildQueue(skipped, [], NOW).cards).toEqual([]);
+    expect(buildQueue(skipped, [], due - 1).cards).toEqual([]);
+    expect(buildQueue(skipped, [], due).counts).toEqual({ new: 1, learning: 1, review: 1 });
+  });
+
+  it("fills the place of a skipped new card with the next one", () => {
+    const [first, second] = [card({ due: startOfTomorrow(NOW) }), card()];
+    expect(buildQueue([first, second], [], NOW, { newPerDay: 1, reviewsPerDay: 1 }).cards).toEqual([second]);
   });
 
   it("skips suspended, deleted and out-of-scope cards", () => {
