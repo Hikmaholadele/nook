@@ -7,7 +7,6 @@ import { ArrowLeft, PartyPopper, Pause, SkipForward, Undo2 } from "lucide-react"
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
 import { useStudyData } from "@/components/study/use-study-data";
-import { useToast } from "@/components/toast";
 import { Button, IconButton, Spinner, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { answerCard, skipCard, undoAnswer } from "@/lib/actions";
@@ -17,6 +16,7 @@ import { schedulerConfigFor, studyQueue } from "@/lib/srs/deck-options";
 import { nextCard } from "@/lib/srs/queue";
 import { ignoreForPageShortcuts, reviewShortcut } from "@/lib/shortcuts";
 import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
+import { excerpt } from "@/lib/text";
 
 export function ReviewScreen() {
   return (
@@ -42,7 +42,6 @@ function onOtherControl(target: EventTarget | null, own: HTMLElement | null): bo
 
 function ReviewSession() {
   const { db, settings } = useApp();
-  const notify = useToast();
   const params = useSearchParams();
   const deckId = params.get("deck");
   const { decks, cards, logs, loaded } = useStudyData();
@@ -50,6 +49,8 @@ function ReviewSession() {
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [answered, setAnswered] = useState(0);
   const [history, setHistory] = useState<{ before: Card; logId: string | null }[]>([]); // no log: skipped or suspended
+  /** What happened to the card just set aside. Not a toast: that would cover the buttons. */
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const shownAt = useRef(0);
   const question = useRef<HTMLDivElement>(null);
@@ -83,6 +84,7 @@ function ReviewSession() {
       setRevealedId(null);
       setAnswered(0);
       setHistory([]);
+      setNotice("");
       moveFocus.current = false;
       started.current = false;
     },
@@ -120,6 +122,7 @@ function ReviewSession() {
       const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current, Date.now(), config);
       setHistory((h) => [...h.slice(-19), { before, logId }]);
       setAnswered((n) => n + 1);
+      setNotice("");
       // The last card left can come straight back; ask it again, answer hidden.
       // Only this card: the next one may be on screen, and shown, by now.
       setRevealedId((id) => (id === before.id ? null : id));
@@ -140,10 +143,10 @@ function ReviewSession() {
       if (how === "skip") await skipCard(db, current);
       else await update(db, "cards", current.id, { suspended: true });
       setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
-      notify(how === "skip" ? "Skipped until tomorrow." : "Card suspended. You can resume it from its deck.");
+      setNotice(`${how === "skip" ? "Skipped until tomorrow" : "Suspended"}: ${excerpt(current.front, 80)}`);
       setBusy(false);
     },
-    [current, busy, db, notify],
+    [current, busy, db],
   );
 
   const undo = useCallback(async () => {
@@ -152,6 +155,7 @@ function ReviewSession() {
     moveFocus.current = true;
     await undoAnswer(db, last.before, last.logId);
     setHistory((h) => h.slice(0, -1));
+    setNotice("");
     if (last.logId) setAnswered((n) => Math.max(0, n - 1));
   }, [history, db]);
 
@@ -211,6 +215,10 @@ function ReviewSession() {
         </span>
       </div>
 
+      <p role="status" className="mt-2 h-4 truncate text-center text-xs text-muted">
+        {notice}
+      </p>
+
       {!current ? (
         <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
           <div className="mb-4 rounded-2xl bg-accent-soft p-4 text-accent">
@@ -232,7 +240,7 @@ function ReviewSession() {
         </div>
       ) : (
         <>
-          <div key={current.id} className="animate-flip-in mt-6 flex flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
+          <div key={current.id} className="animate-flip-in mt-2 flex flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
             <div className="flex items-center justify-between px-5 pt-4 text-xs text-muted">
               <span className="capitalize">{current.state === "relearning" ? "Relearning" : current.state}</span>
               <div className="-mr-2 flex items-center gap-1">

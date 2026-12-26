@@ -46,7 +46,7 @@ test("cards are skipped until tomorrow or suspended during a review", async ({ p
   await page.keyboard.press("s");
   await expect(question).toHaveText("Capital of Ghana");
   await expect(question).toBeFocused();
-  await expect(page.getByText("Skipped until tomorrow.")).toBeVisible();
+  await expect(page.getByText("Skipped until tomorrow: Capital of Kenya")).toBeVisible();
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(question).toHaveText("Capital of Kenya");
