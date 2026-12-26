@@ -10,6 +10,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Added
 
+- Save links from other apps: with Nook installed, choose it in the system's share menu and the "Save a link" form opens with the link, title and any text filled in. Works offline. Available where browsers support it: Chrome, Edge and Samsung Internet on Android, and Chrome and Edge on computers whose system has a share menu, but not on iPhone and iPad or in Firefox. An app installed earlier may take a while to show up in the share menu, until the browser updates it. No database migration.
 - Study activity heatmap on the Study page: reviews on every day of the past year, with the total, the number of days studied and the longest streak. Point at a day or tap it to read it, or use the arrow keys.
 - Retention for each deck: the Study page compares decks over the last 30 days, weakest first, and a deck's page shows its retention week by week for the last 12 weeks. Only cards that were due for review count, as in the retention figure at the top of the Study page. Both use the reviews already recorded, so earlier study shows up at once. No database migration.
 - "Skip to content" link, the first Tab stop on every signed-in screen.
@@ -32,6 +33,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- Opening a link to a page in Nook while signed out goes to that page after signing in or signing up. Previously it always ended on the start page.
 - On phones, a deck with a long name no longer pushes the deck list past the edge of the Study page.
 - Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.

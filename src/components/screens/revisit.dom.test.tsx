@@ -166,3 +166,19 @@ it("follows a link to another search, and keeps what is being typed", async () =
   show(<SearchScreen />, "q=otter");
   expect(box().value).toBe("otters");
 });
+
+it("opens the form for every link shared, also the same one twice", async () => {
+  for (const url of ["https://example.com/a", "https://example.com/b", "https://example.com/b"]) {
+    show(<BookmarksScreen />, new URLSearchParams({ text: url }).toString());
+    await until(() => field()?.value === url);
+    click("Close");
+    expect(params.size).toBe(0);
+    show(<BookmarksScreen />);
+    expect(field()).toBeNull();
+  }
+  // A second link arriving while the form for the first is still open.
+  show(<BookmarksScreen />, "url=https://example.com/c");
+  await until(() => field()?.value === "https://example.com/c");
+  show(<BookmarksScreen />, "url=https://example.com/d");
+  await until(() => field()?.value === "https://example.com/d");
+});

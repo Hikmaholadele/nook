@@ -11,6 +11,7 @@ import { Badge, Button, EmptyState, IconButton, Input, Modal, Spinner, Textarea,
 import { isSafeUrl, normaliseUrl, saveBookmark } from "@/lib/actions";
 import { remove, update } from "@/lib/local/repo";
 import type { Bookmark } from "@/lib/model";
+import { sharedLink } from "@/lib/share";
 import { relativeTime } from "@/lib/text";
 
 export function BookmarksScreen() {
@@ -43,15 +44,17 @@ function Bookmarks() {
   );
   const notebooks = useLiveQuery(() => db.notebooks.filter((n) => n.deletedAt === null).toArray(), [db], []);
 
-  // Deep links: ?new=1 opens the form, ?id= opens a bookmark, ?url= pre-fills (share target).
+  // Deep links: ?new=1 opens the form, ?id= opens a bookmark, and ?url=,
+  // ?text= and ?title= open the form filled in (share_target in the manifest).
   const paramNew = params.get("new");
   const paramId = params.get("id");
   const [handledParam, setHandledParam] = useState<string | null>(null);
-  const paramKey = paramNew === "1" ? "new" : paramId;
+  const shared = sharedLink(params);
+  const paramKey = shared ? `shared ${params}` : paramNew === "1" ? "new" : paramId;
   if (paramKey !== handledParam && bookmarks) {
     // Cleared once the URL moves on, so the same link works again next time.
     setHandledParam(paramKey);
-    if (paramKey === "new") setEditing("new");
+    if (shared || paramKey === "new") setEditing("new");
     else if (paramKey) {
       const target = bookmarks.find((b) => b.id === paramId);
       if (target) setEditing(target);
@@ -72,7 +75,7 @@ function Bookmarks() {
 
   function close() {
     setEditing(null);
-    if (paramNew || paramId) router.replace("/app/bookmarks");
+    if (paramKey) router.replace("/app/bookmarks");
   }
 
   return (
@@ -202,8 +205,8 @@ function Bookmarks() {
       <Modal open={editing !== null} onClose={close} title={editing === "new" ? "Save a link" : "Edit link"}>
         {editing !== null && (
           <BookmarkForm
-            key={editing === "new" ? "new" : editing.id}
-            initial={editing === "new" ? { url: params.get("url") ?? "", title: params.get("title") ?? "" } : editing}
+            key={editing === "new" ? `new ${paramKey}` : editing.id}
+            initial={editing === "new" ? (shared ?? {}) : editing}
             notebooks={notebooks.map((n) => ({ id: n.id, name: n.name }))}
             onSave={async (values) => {
               await saveBookmark(db, { ...values, id: editing === "new" ? undefined : editing.id });

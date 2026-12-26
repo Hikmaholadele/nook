@@ -14,6 +14,7 @@ import {
 } from "react";
 import { syncFiles } from "@/lib/attachments/transfer";
 import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
+import { signInHref } from "@/lib/links";
 import { NookDB, databaseName } from "@/lib/local/db";
 import { onLocalChange } from "@/lib/local/repo";
 import type { AnyRecord } from "@/lib/model";
@@ -117,7 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       const resolved = remote === undefined ? cachedUser() : remote;
       if (!resolved) {
-        router.replace("/login");
+        router.replace(signInHref(window.location.pathname + window.location.search));
         return;
       }
       const database = new NookDB(databaseName(resolved.id));

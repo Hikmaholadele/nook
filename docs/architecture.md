@@ -106,6 +106,8 @@ An image has two parts: an `attachments` record, which syncs like any other, and
 
 - All `/app/*` screens are prerendered as static shells and render their content from IndexedDB in the browser.
 - `public/sw.js` precaches the app shell pages and the build assets they reference, serves navigations network-first with a cache fallback, and serves content-hashed `/_next/static` assets cache-first. API calls are never cached.
+- When a page of the app needs signing in first, its address travels along as `/login?next=…` and is opened afterwards. `returnPath()` in `src/lib/links.ts` accepts only addresses under `/app`, so a crafted link cannot send people to another site.
+- Links shared from other apps (`share_target` in the manifest) open the Saved screen with `?url=`, `?text=` and `?title=`, which `src/lib/share.ts` turns into the fields of the form. Nothing is saved until the form is submitted.
 - The signed-in user is cached in `localStorage`, so the app opens offline; the server remains the authority whenever it is reachable.
 - Each account has its own IndexedDB database (`nook-<userId>`). Signing out deletes the device copy after a final sync, and warns first if changes have not uploaded.
 
