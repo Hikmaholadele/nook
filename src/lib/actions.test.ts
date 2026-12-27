@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answerCard,
+  createCards,
   createDeck,
   createNote,
   createNotebook,
@@ -16,6 +17,7 @@ import {
   normaliseUrl,
   saveBookmark,
   setNoteTags,
+  skipCard,
   undoAnswer,
   wouldCycle,
 } from "./actions";
@@ -147,6 +149,19 @@ describe("flashcards", () => {
     const { card: answered } = await answerCard(db, card, 3, 1000, now, config);
     expect(answered).toMatchObject({ state: "learning", step: 1, due: now + 120 * 60_000 });
   });
+});
+
+it("skips a card until tomorrow without changing its schedule, and undoes it", async () => {
+  const db = fresh();
+  const deck = await createDeck(db, "D");
+  const [card] = await createCards(db, deck.id, [{ front: "Q", back: "A" }]);
+  await skipCard(db, card, new Date(2026, 11, 15, 22, 30).getTime());
+  const skipped = (await db.cards.get(card.id))!;
+  expect(skipped).toEqual({ ...card, due: new Date(2026, 11, 16).getTime(), updatedAt: skipped.updatedAt });
+  expect(await db.outbox.get(`cards:${card.id}`)).toBeDefined();
+  expect(await db.reviewLogs.count()).toBe(0);
+  await undoAnswer(db, card, null);
+  expect((await db.cards.get(card.id))!.due).toBe(card.due);
 });
 
 describe("bookmarks", () => {

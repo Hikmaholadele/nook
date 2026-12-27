@@ -27,7 +27,7 @@ import {
   parseDeckOptions,
   stepsText,
 } from "@/lib/srs/deck-options";
-import type { StudyLimits } from "@/lib/srs/queue";
+import { startOfTomorrow, type StudyLimits } from "@/lib/srs/queue";
 import { DEFAULT_CONFIG, formatInterval } from "@/lib/srs/scheduler";
 import { stripMarkdown } from "@/lib/text";
 
@@ -94,7 +94,7 @@ function DeckView() {
 
   function dueLabel(c: CardRecord) {
     if (c.suspended) return "Suspended";
-    if (c.state === "new") return "New";
+    if (c.state === "new" && c.due < startOfTomorrow(now)) return "New"; // later: skipped
     if (c.due <= now) return "Due now";
     return `Due in ${formatInterval(c.due - now)}`;
   }

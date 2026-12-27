@@ -3,18 +3,20 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, PartyPopper, Undo2 } from "lucide-react";
+import { ArrowLeft, PartyPopper, Pause, SkipForward, Undo2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
 import { useStudyData } from "@/components/study/use-study-data";
-import { Button, Spinner, cn } from "@/components/ui";
+import { Button, IconButton, Spinner, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
-import { answerCard, undoAnswer } from "@/lib/actions";
+import { answerCard, skipCard, undoAnswer } from "@/lib/actions";
+import { update } from "@/lib/local/repo";
 import type { Card, Rating } from "@/lib/model";
 import { schedulerConfigFor, studyQueue } from "@/lib/srs/deck-options";
 import { nextCard } from "@/lib/srs/queue";
 import { ignoreForPageShortcuts, reviewShortcut } from "@/lib/shortcuts";
 import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
+import { excerpt } from "@/lib/text";
 
 export function ReviewScreen() {
   return (
@@ -46,7 +48,9 @@ function ReviewSession() {
   const tick = useNow(15_000);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [answered, setAnswered] = useState(0);
-  const [history, setHistory] = useState<{ before: Card; logId: string | null }[]>([]);
+  const [history, setHistory] = useState<{ before: Card; logId: string | null }[]>([]); // no log: skipped or suspended
+  /** What happened to the card just set aside. Not a toast: that would cover the buttons. */
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const shownAt = useRef(0);
   const question = useRef<HTMLDivElement>(null);
@@ -80,6 +84,7 @@ function ReviewSession() {
       setRevealedId(null);
       setAnswered(0);
       setHistory([]);
+      setNotice("");
       moveFocus.current = false;
       started.current = false;
     },
@@ -109,32 +114,71 @@ function ReviewSession() {
     [current, tick, config],
   );
 
+  /**
+   * One save at a time. If it fails (no space left on the device, for example)
+   * nothing has changed, so the card stays and the buttons work again.
+   */
+  const saving = useCallback(async (save: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await save();
+    } catch (err) {
+      console.error(err);
+      moveFocus.current = false;
+      setNotice("Could not be saved. Try again or free up space.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const rate = useCallback(
     async (rating: Rating) => {
       if (!current || !revealed || busy) return;
-      setBusy(true);
       const before = current;
-      const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current, Date.now(), config);
-      setHistory((h) => [...h.slice(-19), { before, logId }]);
-      setAnswered((n) => n + 1);
-      // The last card left can come straight back; ask it again, answer hidden.
-      // Only this card: the next one may be on screen, and shown, by now.
-      setRevealedId((id) => (id === before.id ? null : id));
-      moveFocus.current = true;
-      shownAt.current = performance.now();
-      setBusy(false);
+      await saving(async () => {
+        const { logId } = await answerCard(db, before, rating, performance.now() - shownAt.current, Date.now(), config);
+        setHistory((h) => [...h.slice(-19), { before, logId }]);
+        setAnswered((n) => n + 1);
+        setNotice("");
+        // The last card left can come straight back; ask it again, answer hidden.
+        // Only this card: the next one may be on screen, and shown, by now.
+        setRevealedId((id) => (id === before.id ? null : id));
+        moveFocus.current = true;
+        shownAt.current = performance.now();
+      });
     },
-    [current, revealed, busy, db, config],
+    [current, revealed, busy, saving, db, config],
+  );
+
+  /** Takes the card out of the session without an answer. */
+  const setAside = useCallback(
+    async (how: "skip" | "suspend") => {
+      if (!current || busy) return;
+      await saving(async () => {
+        // Before saving: the next card can be on screen before the save returns.
+        moveFocus.current = true;
+        if (how === "skip") await skipCard(db, current);
+        else await update(db, "cards", current.id, { suspended: true });
+        setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
+        // Undo brings the card back as a question.
+        setRevealedId((id) => (id === current.id ? null : id));
+        setNotice(`${how === "skip" ? "Skipped until tomorrow" : "Suspended"}: ${excerpt(current.front, 80)}`);
+      });
+    },
+    [current, busy, saving, db],
   );
 
   const undo = useCallback(async () => {
     const last = history.at(-1);
-    if (!last) return;
-    await undoAnswer(db, last.before, last.logId);
-    moveFocus.current = true;
-    setHistory((h) => h.slice(0, -1));
-    setAnswered((n) => Math.max(0, n - 1));
-  }, [history, db]);
+    if (!last || busy) return;
+    await saving(async () => {
+      moveFocus.current = true;
+      await undoAnswer(db, last.before, last.logId);
+      setHistory((h) => h.slice(0, -1));
+      setNotice("");
+      if (last.logId) setAnswered((n) => Math.max(0, n - 1));
+    });
+  }, [history, busy, saving, db]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,13 +188,15 @@ function ReviewSession() {
       // Space and Enter also press buttons and follow links: a rating, Undo, or a link in the card.
       if ((e.key === " " || e.key === "Enter") && onOtherControl(e.target, showButton.current)) return;
       e.preventDefault();
+      if (e.repeat) return; // a key held down acts once, not on card after card
       if (action.type === "reveal") setRevealed(true);
       else if (action.type === "rate") void rate(action.rating);
-      else void undo();
+      else if (action.type === "undo") void undo();
+      else void setAside(action.type);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, rate, undo, setRevealed]);
+  }, [revealed, rate, undo, setAside, setRevealed]);
 
   if (!loaded) {
     return (
@@ -191,18 +237,24 @@ function ReviewSession() {
         </span>
       </div>
 
+      <p role="status" className="mt-2 h-4 truncate text-center text-xs text-muted">
+        {notice}
+      </p>
+
       {!current ? (
         <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
           <div className="mb-4 rounded-2xl bg-accent-soft p-4 text-accent">
             <PartyPopper size={28} />
           </div>
           <h2 ref={done} tabIndex={-1} className="text-xl font-semibold outline-none">
-            {answered > 0 ? "Session complete" : "Nothing due right now"}
+            {answered > 0 || history.length > 0 ? "Session complete" : "Nothing due right now"}
           </h2>
           <p className="mt-2 max-w-sm text-sm text-muted">
             {answered > 0
               ? `You reviewed ${answered} card${answered === 1 ? "" : "s"}. Come back tomorrow to keep your streak going.`
-              : "You're all caught up. New cards and reviews will appear here when they're due."}
+              : history.length > 0
+                ? "Nothing else is due today. Skipped cards come back tomorrow, suspended ones when you resume them."
+                : "You're all caught up. New cards and reviews will appear here when they're due."}
           </p>
           <Link href="/app/study" className="mt-6 inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
             Back to decks
@@ -210,10 +262,18 @@ function ReviewSession() {
         </div>
       ) : (
         <>
-          <div key={current.id} className="animate-flip-in mt-6 flex flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
+          <div key={current.id} className="animate-flip-in mt-2 flex flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
             <div className="flex items-center justify-between px-5 pt-4 text-xs text-muted">
               <span className="capitalize">{current.state === "relearning" ? "Relearning" : current.state}</span>
-              {current.lapses > 0 && <span>{current.lapses} lapse{current.lapses === 1 ? "" : "s"}</span>}
+              <div className="-mr-2 flex items-center gap-1">
+                {current.lapses > 0 && <span className="mr-1">{current.lapses} lapse{current.lapses === 1 ? "" : "s"}</span>}
+                <IconButton label="Skip until tomorrow" title="Skip until tomorrow (S)" disabled={busy} onClick={() => void setAside("skip")}>
+                  <SkipForward size={15} />
+                </IconButton>
+                <IconButton label="Suspend card" title="Suspend card (X)" disabled={busy} onClick={() => void setAside("suspend")}>
+                  <Pause size={15} />
+                </IconButton>
+              </div>
             </div>
             <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10">
               <div ref={question} tabIndex={-1} role="group" aria-label="Question" className="outline-none">

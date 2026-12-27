@@ -127,6 +127,14 @@ describe("handlers resolve every listed shortcut", () => {
     }
     expect(reviewShortcut(press("Z", { shiftKey: true }), true)).toEqual({ type: "undo" });
     expect(reviewShortcut(press("5"), true)).toBeNull();
+  });
+
+  it("review shortcuts that set a card aside, before and after the answer shows", () => {
+    for (const revealed of [false, true]) {
+      expect(reviewShortcut(press("s"), revealed)).toEqual({ type: "skip" });
+      expect(reviewShortcut(press("x"), revealed)).toEqual({ type: "suspend" });
+      expect(reviewShortcut(press("s", { ctrlKey: true }), revealed)).toBeNull();
+    }
     expect(reviewShortcut(press("1", { metaKey: true }), true)).toBeNull();
   });
 
