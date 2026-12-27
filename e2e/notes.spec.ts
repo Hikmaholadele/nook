@@ -42,6 +42,30 @@ test("an earlier version of a note can be restored", async ({ page }) => {
   await expect(content).toHaveValue("Starting over.");
 });
 
+test("notebooks stay open or closed between visits", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 }); // wide enough for the notebook list
+  const sidebar = page.getByRole("navigation", { name: "Notebooks and tags" });
+  const biology = sidebar.locator("[data-notebook-id]", { hasText: "Biology" });
+
+  await sidebar.getByRole("button", { name: "New notebook" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Science");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await sidebar.getByRole("button", { name: "Edit Science" }).click();
+  await page.getByRole("button", { name: "Sub-notebook" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Biology");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(biology).toBeVisible();
+
+  await page.reload();
+  await expect(biology).toBeVisible();
+
+  await sidebar.getByRole("button", { name: "Collapse Science" }).click();
+  await expect(biology).toHaveCount(0);
+  await page.reload();
+  await expect(sidebar.getByRole("button", { name: "Expand Science" })).toBeVisible();
+  await expect(biology).toHaveCount(0);
+});
+
 test("a trashed note can be brought back, by undo or from the trash", async ({ page }) => {
   await writeNote(page, "Shopping", "Milk");
 

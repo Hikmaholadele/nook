@@ -6,6 +6,7 @@ import { NookDB } from "@/lib/local/db";
 import type { Notebook } from "@/lib/model";
 import { NotesSidebar } from "./notes-sidebar";
 import type { NotesData } from "./use-notes-data";
+import { changeOpenNotebooks } from "./use-open-notebooks";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -46,7 +47,7 @@ beforeAll(async () => {
   await db.notebooks.bulkPut(notebooks);
 });
 
-beforeEach(() => {
+function mount() {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -55,27 +56,66 @@ beforeEach(() => {
       <NotesSidebar data={data} filter={{ view: "all", notebookId: null, tagId: null }} counts={{}} onFilter={() => {}} />,
     ),
   );
-});
+}
 
-afterEach(() => {
+function unmount() {
   act(() => root.unmount());
   container.remove();
+}
+
+async function until(check: () => boolean) {
+  await vi.waitFor(async () => {
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    if (!check()) throw new Error(`Still waiting. On screen: ${container.textContent}`);
+  });
+}
+
+beforeEach(async () => {
+  await db.meta.clear();
+  mount();
+  await until(() => byLabel("Expand Science") !== null);
 });
+
+afterEach(unmount);
 
 const byLabel = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
 describe("NotesSidebar", () => {
-  it("names each expand button after its notebook and reports whether it is open", () => {
+  it("names each expand button after its notebook and reports whether it is open", async () => {
     const toggle = byLabel("Expand Science");
     expect(toggle).not.toBeNull();
     expect(toggle!.getAttribute("aria-expanded")).toBe("false");
 
     act(() => toggle!.click());
+    await until(() => byLabel("Collapse Science") !== null);
     const collapse = byLabel("Collapse Science");
     expect(collapse?.getAttribute("aria-expanded")).toBe("true");
     // Biology is now visible; it has no sub-notebooks, so its toggle is hidden and has no state.
     const leaf = byLabel("Expand Biology");
     expect(leaf?.hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("remembers which notebooks are open, and which were closed again", async () => {
+    act(() => byLabel("Expand Science")!.click());
+    await until(() => byLabel("Expand Biology") !== null);
+    unmount();
+    mount();
+    await until(() => byLabel("Collapse Science") !== null);
+    expect(byLabel("Expand Biology")).not.toBeNull();
+
+    act(() => byLabel("Collapse Science")!.click());
+    await until(() => byLabel("Expand Science") !== null);
+    unmount();
+    mount();
+    await until(() => byLabel("Expand Science") !== null);
+    expect(byLabel("Expand Biology")).toBeNull();
+  });
+
+  it("keeps every change made in quick succession, and forgets deleted notebooks", async () => {
+    await db.notebooks.put({ ...notebook("d", "Old", null, 3), deletedAt: 1 });
+    await db.meta.put({ key: "openNotebooks", value: ["d", "gone"] });
+    await Promise.all(["a", "c"].map((id) => changeOpenNotebooks(db, (open) => open.add(id))));
+    expect((await db.meta.get("openNotebooks"))?.value).toEqual(["a", "c"]);
   });
 
   it("announces a refused keyboard move again when it is repeated", async () => {
