@@ -2,8 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileText, Filter, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
-import { useDb } from "@/components/app-provider";
+import { ArrowUpDown, Check, FileText, Filter, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
+import { useApp } from "@/components/app-provider";
 import { BulkBar } from "@/components/notes/bulk-bar";
 import { startDrag } from "@/components/notes/drag";
 import { NoteEditor } from "@/components/notes/note-editor";
@@ -16,6 +16,7 @@ import { useToast } from "@/components/toast";
 import { Button, EmptyState, IconButton, Modal, Spinner, TagDot, cn } from "@/components/ui";
 import { createNote, descendantIds, emptyTrash, isPurged, setNoteTags } from "@/lib/actions";
 import type { Note } from "@/lib/model";
+import { NOTE_SORTS, sortNotes, type NoteSort } from "@/lib/note-sort";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { displayTitle, excerpt, relativeTime } from "@/lib/text";
 
@@ -41,8 +42,31 @@ const Excerpt = memo(function Excerpt({ content }: { content: string }) {
   return <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{excerpt(content, 140) || "No content"}</p>;
 });
 
+/** Looks like the other list buttons; the menu is the browser's own, so it suits phones and the keyboard. */
+function SortPicker({ value, onChange }: { value: NoteSort; onChange: (sort: NoteSort) => void }) {
+  return (
+    <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent hover:bg-surface-2 hover:text-fg">
+      <ArrowUpDown size={16} aria-hidden />
+      <select
+        aria-label="Sort notes by"
+        title={`Sorted by ${NOTE_SORTS[value].toLowerCase()}`}
+        value={value}
+        onChange={(e) => onChange(e.target.value as NoteSort)}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      >
+        {Object.entries(NOTE_SORTS).map(([id, label]) => (
+          <option key={id} value={id} className="bg-surface text-fg">
+            {label}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
 function NotesWorkspace() {
-  const db = useDb();
+  const { db, settings, updateSettings } = useApp();
+  const sort = settings.noteSort;
   const router = useRouter();
   const params = useSearchParams();
   const notify = useToast();
@@ -83,20 +107,19 @@ function NotesWorkspace() {
 
   const visible = useMemo(() => {
     const scope = filter.notebookId ? descendantIds(filter.notebookId, data.notebooks) : null;
-    return data.notes
-      .filter((n) => {
-        if (filter.view === "trash") return n.deletedAt !== null && !isPurged(n);
-        if (n.deletedAt !== null) return false;
-        if (filter.view === "archive") return n.archived;
-        if (n.archived) return false;
-        if (filter.view === "pinned" && !n.pinned) return false;
-        if (filter.view === "unfiled" && n.notebookId && data.notebookById.has(n.notebookId)) return false;
-        if (scope && !(n.notebookId && scope.has(n.notebookId))) return false;
-        if (filter.tagId && !(data.tagsByNote.get(n.id) ?? []).includes(filter.tagId)) return false;
-        return true;
-      })
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
-  }, [data, filter.view, filter.notebookId, filter.tagId]);
+    const shown = data.notes.filter((n) => {
+      if (filter.view === "trash") return n.deletedAt !== null && !isPurged(n);
+      if (n.deletedAt !== null) return false;
+      if (filter.view === "archive") return n.archived;
+      if (n.archived) return false;
+      if (filter.view === "pinned" && !n.pinned) return false;
+      if (filter.view === "unfiled" && n.notebookId && data.notebookById.has(n.notebookId)) return false;
+      if (scope && !(n.notebookId && scope.has(n.notebookId))) return false;
+      if (filter.tagId && !(data.tagsByNote.get(n.id) ?? []).includes(filter.tagId)) return false;
+      return true;
+    });
+    return sortNotes(shown, sort);
+  }, [data, filter.view, filter.notebookId, filter.tagId, sort]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -180,6 +203,7 @@ function NotesWorkspace() {
           </IconButton>
           <h1 className="min-w-0 flex-1 truncate font-semibold">{heading}</h1>
           <span className="text-xs text-muted">{visible.length}</span>
+          <SortPicker value={sort} onChange={(noteSort) => updateSettings({ noteSort })} />
           <button
             ref={selectButton}
             type="button"
@@ -286,7 +310,7 @@ function NotesWorkspace() {
                       </div>
                       <Excerpt content={n.content} />
                       <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
-                        <span>{relativeTime(n.updatedAt)}</span>
+                        <span>{sort === "created" ? `Created ${relativeTime(n.createdAt)}` : relativeTime(n.updatedAt)}</span>
                         {n.notebookId && data.notebookById.get(n.notebookId) && !filter.notebookId && (
                           <span className="truncate">· {data.notebookById.get(n.notebookId)!.name}</span>
                         )}

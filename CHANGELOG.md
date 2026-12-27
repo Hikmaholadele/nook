@@ -10,6 +10,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Added
 
+- Sort the notes list by last edit (as before), date created or title, with the arrows button above the list. Titles sort with numbers by value ("Lecture 2" before "Lecture 10"), and pinned notes stay first. Each device remembers its own choice. No database migration.
 - Save links from other apps: with Nook installed, choose it in the system's share menu and the "Save a link" form opens with the link, title and any text filled in. Works offline. Available where browsers support it: Chrome, Edge and Samsung Internet on Android, and Chrome and Edge on computers whose system has a share menu, but not on iPhone and iPad or in Firefox. An app installed earlier may take a while to show up in the share menu, until the browser updates it. No database migration.
 - Study activity heatmap on the Study page: reviews on every day of the past year, with the total, the number of days studied and the longest streak. Point at a day or tap it to read it, or use the arrow keys.
 - Retention for each deck: the Study page compares decks over the last 30 days, weakest first, and a deck's page shows its retention week by week for the last 12 weeks. Only cards that were due for review count, as in the retention figure at the top of the Study page. Both use the reviews already recorded, so earlier study shows up at once. No database migration.
