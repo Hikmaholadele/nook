@@ -114,54 +114,71 @@ function ReviewSession() {
     [current, tick, config],
   );
 
+  /**
+   * One save at a time. If it fails (no space left on the device, for example)
+   * nothing has changed, so the card stays and the buttons work again.
+   */
+  const saving = useCallback(async (save: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await save();
+    } catch (err) {
+      console.error(err);
+      moveFocus.current = false;
+      setNotice("Could not be saved. Try again or free up space.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const rate = useCallback(
     async (rating: Rating) => {
       if (!current || !revealed || busy) return;
-      setBusy(true);
       const before = current;
-      const { logId } = await answerCard(db, current, rating, performance.now() - shownAt.current, Date.now(), config);
-      setHistory((h) => [...h.slice(-19), { before, logId }]);
-      setAnswered((n) => n + 1);
-      setNotice("");
-      // The last card left can come straight back; ask it again, answer hidden.
-      // Only this card: the next one may be on screen, and shown, by now.
-      setRevealedId((id) => (id === before.id ? null : id));
-      moveFocus.current = true;
-      shownAt.current = performance.now();
-      setBusy(false);
+      await saving(async () => {
+        const { logId } = await answerCard(db, before, rating, performance.now() - shownAt.current, Date.now(), config);
+        setHistory((h) => [...h.slice(-19), { before, logId }]);
+        setAnswered((n) => n + 1);
+        setNotice("");
+        // The last card left can come straight back; ask it again, answer hidden.
+        // Only this card: the next one may be on screen, and shown, by now.
+        setRevealedId((id) => (id === before.id ? null : id));
+        moveFocus.current = true;
+        shownAt.current = performance.now();
+      });
     },
-    [current, revealed, busy, db, config],
+    [current, revealed, busy, saving, db, config],
   );
 
   /** Takes the card out of the session without an answer. */
   const setAside = useCallback(
     async (how: "skip" | "suspend") => {
       if (!current || busy) return;
-      setBusy(true);
-      // Before saving: the next card can be on screen before the save returns.
-      moveFocus.current = true;
-      if (how === "skip") await skipCard(db, current);
-      else await update(db, "cards", current.id, { suspended: true });
-      setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
-      // Undo brings the card back as a question.
-      setRevealedId((id) => (id === current.id ? null : id));
-      setNotice(`${how === "skip" ? "Skipped until tomorrow" : "Suspended"}: ${excerpt(current.front, 80)}`);
-      setBusy(false);
+      await saving(async () => {
+        // Before saving: the next card can be on screen before the save returns.
+        moveFocus.current = true;
+        if (how === "skip") await skipCard(db, current);
+        else await update(db, "cards", current.id, { suspended: true });
+        setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
+        // Undo brings the card back as a question.
+        setRevealedId((id) => (id === current.id ? null : id));
+        setNotice(`${how === "skip" ? "Skipped until tomorrow" : "Suspended"}: ${excerpt(current.front, 80)}`);
+      });
     },
-    [current, busy, db],
+    [current, busy, saving, db],
   );
 
   const undo = useCallback(async () => {
     const last = history.at(-1);
     if (!last || busy) return;
-    setBusy(true);
-    moveFocus.current = true;
-    await undoAnswer(db, last.before, last.logId);
-    setHistory((h) => h.slice(0, -1));
-    setNotice("");
-    if (last.logId) setAnswered((n) => Math.max(0, n - 1));
-    setBusy(false);
-  }, [history, busy, db]);
+    await saving(async () => {
+      moveFocus.current = true;
+      await undoAnswer(db, last.before, last.logId);
+      setHistory((h) => h.slice(0, -1));
+      setNotice("");
+      if (last.logId) setAnswered((n) => Math.max(0, n - 1));
+    });
+  }, [history, busy, saving, db]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

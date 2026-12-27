@@ -185,6 +185,37 @@ it("undoes one step at a time, however quickly it is asked", async () => {
   expect(await db.cards.filter((c) => c.suspended).count()).toBe(0);
 });
 
+it("says when an answer, a suspension or an undo cannot be saved, and lets it be tried again", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, ["Q1", "Q2"].map((front) => ({ front, back: "A" })));
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let full = true;
+  const refuse = () => {
+    if (full) throw new DOMException("No space left", "QuotaExceededError");
+  };
+  db.cards.hook("updating", refuse);
+  const failed = () => container.textContent!.includes("Could not be saved") && !button("Suspend card").disabled;
+  const retry = async (key: string, saved: () => boolean) => {
+    full = true;
+    press(key);
+    await until(failed);
+    full = false;
+    press(key);
+    await until(() => !container.textContent!.includes("Could not be saved") && saved());
+  };
+  show(<ReviewScreen />);
+  await until(() => container.textContent!.includes("Q1"));
+
+  press(" ");
+  await retry("3", () => container.querySelector("[aria-label=Question]")?.textContent === "Q2");
+  expect(await db.reviewLogs.count()).toBe(1);
+  await until(() => !button("Suspend card").disabled);
+  await retry("x", () => container.textContent!.includes("Suspended: Q2"));
+  await until(() => !button("Suspend card")?.disabled);
+  await retry("z", () => container.querySelector("[aria-label=Question]")?.textContent === "Q2");
+  vi.restoreAllMocks();
+});
+
 it("opens every card linked to, not only the first", async () => {
   const deck = await createDeck(db, "Animals");
   const [zebra, walrus] = await createCards(db, deck.id, [
