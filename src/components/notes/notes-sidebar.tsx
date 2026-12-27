@@ -40,6 +40,7 @@ import { useToast } from "../toast";
 import { Button, IconButton, Input, Modal, TAG_COLORS, TagDot, cn } from "../ui";
 import { dragKind, droppedIds, leftTarget, startDrag } from "./drag";
 import type { NotesData } from "./use-notes-data";
+import { useOpenNotebooks } from "./use-open-notebooks";
 
 /** Drop targets besides notebooks: the end of the top level, and the Unfiled view. */
 const TOP_LEVEL = "#top";
@@ -77,7 +78,7 @@ export function NotesSidebar({
 }) {
   const db = useDb();
   const notify = useToast();
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const { open: expanded, toggle, expand } = useOpenNotebooks();
   const [editing, setEditing] = useState<{ mode: "create" | "rename"; parentId: string | null; notebook?: Notebook } | null>(null);
   const [editingTag, setEditingTag] = useState<Tag | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export function NotesSidebar({
     const byId = new Map(notebooks.map((n) => [n.id, n]));
     const open: string[] = [];
     for (let p = byId.get(id)?.parentId; p && !open.includes(p); p = byId.get(p)?.parentId ?? null) open.push(p);
-    if (open.length) setExpanded((s) => new Set([...s, ...open]));
+    if (open.length) void expand(open);
   }
 
   async function keyMove(nb: Notebook, move: KeyMove) {
@@ -211,7 +212,7 @@ export function NotesSidebar({
 
   function renderNotebook(nb: Notebook, depth: number) {
     const kids = children(nb.id);
-    const open = expanded.has(nb.id);
+    const open = expanded?.has(nb.id) ?? false;
     const active = filter.notebookId === nb.id;
     return (
       <li key={nb.id}>
@@ -229,14 +230,7 @@ export function NotesSidebar({
             type="button"
             aria-label={`${open ? "Collapse" : "Expand"} ${nb.name}`}
             aria-expanded={kids.length > 0 ? open : undefined}
-            onClick={() =>
-              setExpanded((s) => {
-                const next = new Set(s);
-                if (next.has(nb.id)) next.delete(nb.id);
-                else next.add(nb.id);
-                return next;
-              })
-            }
+            onClick={() => void toggle(nb.id)}
             className={cn("p-1.5", kids.length === 0 && "invisible")}
           >
             <ChevronRight size={13} className={cn("transition-transform", open && "rotate-90")} />
@@ -324,7 +318,8 @@ export function NotesSidebar({
         {data.notebooks.length === 0 ? (
           <p className="px-2.5 text-xs text-muted">Group notes into notebooks. They nest like folders.</p>
         ) : (
-          <ul className="space-y-0.5">{children(null).map((n) => renderNotebook(n, 0))}</ul>
+          // Shown once it is known which are open, so the list does not jump.
+          expanded && <ul className="space-y-0.5">{children(null).map((n) => renderNotebook(n, 0))}</ul>
         )}
       </div>
 
@@ -377,7 +372,7 @@ export function NotesSidebar({
           if (!editing) return;
           if (editing.mode === "create") {
             const nb = await createNotebook(db, name, parentId);
-            if (parentId) setExpanded((s) => new Set(s).add(parentId));
+            if (parentId) void expand([parentId]);
             select({ notebookId: nb.id });
           } else if (editing.notebook) {
             if (wouldCycle(editing.notebook.id, parentId, data.notebooks)) {
