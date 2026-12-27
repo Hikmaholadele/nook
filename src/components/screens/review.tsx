@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useLiveQuery } from "dexie-react-hooks";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, PartyPopper, Pause, SkipForward, Undo2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
@@ -13,10 +14,10 @@ import { answerCard, skipCard, undoAnswer } from "@/lib/actions";
 import { update } from "@/lib/local/repo";
 import type { Card, Rating } from "@/lib/model";
 import { schedulerConfigFor, studyQueue } from "@/lib/srs/deck-options";
-import { nextCard } from "@/lib/srs/queue";
+import { nextCard, noteQueue } from "@/lib/srs/queue";
 import { ignoreForPageShortcuts, reviewShortcut } from "@/lib/shortcuts";
 import { RATING_LABELS, formatInterval, previewIntervals } from "@/lib/srs/scheduler";
-import { excerpt } from "@/lib/text";
+import { displayTitle, excerpt } from "@/lib/text";
 
 export function ReviewScreen() {
   return (
@@ -44,6 +45,7 @@ function ReviewSession() {
   const { db, settings } = useApp();
   const params = useSearchParams();
   const deckId = params.get("deck");
+  const noteId = params.get("note");
   const { decks, cards, logs, loaded } = useStudyData();
   const tick = useNow(15_000);
   const [revealedId, setRevealedId] = useState<string | null>(null);
@@ -61,10 +63,16 @@ function ReviewSession() {
   const moveFocus = useRef(false);
   const started = useRef(false);
 
+  const note = useLiveQuery(async () => (noteId ? await db.notes.get(noteId) : undefined), [db, noteId]);
+  const back =
+    note && note.deletedAt === null
+      ? { href: `/app/notes?id=${note.id}`, label: "Note", long: "Back to note" }
+      : { href: "/app/study", label: "Study", long: "Back to decks" };
   const deck = deckId ? decks.find((d) => d.id === deckId) : undefined;
   const queue = useMemo(
-    () => studyQueue(decks, cards, logs, tick, settings.limits, deckId),
-    [decks, cards, logs, tick, settings.limits, deckId],
+    () =>
+      noteId ? noteQueue(cards, noteId, tick) : studyQueue(decks, cards, logs, tick, settings.limits, deckId),
+    [decks, cards, logs, tick, settings.limits, deckId, noteId],
   );
   const current = nextCard(queue.cards, tick);
   const currentId = current?.id;
@@ -88,7 +96,7 @@ function ReviewSession() {
       moveFocus.current = false;
       started.current = false;
     },
-    [deckId],
+    [deckId, noteId],
   );
 
   useEffect(() => {
@@ -212,12 +220,12 @@ function ReviewSession() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-4 sm:px-8 sm:py-6">
       <div className="flex items-center gap-3">
-        <Link href="/app/study" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-          <ArrowLeft size={16} /> Study
+        <Link href={back.href} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
+          <ArrowLeft size={16} /> {back.label}
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium">
           <span className="sr-only">Review: </span>
-          {deck?.name ?? "All decks"}
+          {noteId ? (note ? displayTitle(note.title, note.content) : "Cards from a note") : (deck?.name ?? "All decks")}
         </h1>
         <Button size="sm" variant="ghost" onClick={() => void undo()} disabled={history.length === 0} title="Undo (Z)">
           <Undo2 size={14} /> Undo
@@ -256,8 +264,8 @@ function ReviewSession() {
                 ? "Nothing else is due today. Skipped cards come back tomorrow, suspended ones when you resume them."
                 : "You're all caught up. New cards and reviews will appear here when they're due."}
           </p>
-          <Link href="/app/study" className="mt-6 inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
-            Back to decks
+          <Link href={back.href} className="mt-6 inline-flex h-10 items-center rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
+            {back.long}
           </Link>
         </div>
       ) : (
