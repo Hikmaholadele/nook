@@ -136,7 +136,8 @@ it("hides the answer when the same card comes straight back", async () => {
   await until(() => container.textContent!.includes("Q1"));
   click("Show answer");
   click("Again");
-  await until(() => container.textContent!.includes("learning"));
+  // Undo is offered once the answer has been saved.
+  await until(() => container.textContent!.includes("0 new, 1 learning") && !button("Undo").disabled);
   expect(container.textContent).toContain("Q1");
   expect(container.textContent).not.toContain("A1");
 });
