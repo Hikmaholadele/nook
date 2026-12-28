@@ -4,6 +4,12 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-31
+
+The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.
+
+Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel applies them during a production build; elsewhere run `npm run db:migrate`. They only add tables and nullable columns. Password reset needs the `SMTP_*` variables; everything else works without new configuration.
+
 ### Security
 
 - Rate limiting for sign-in (per account and per client address) and registration (per client address), backed by a new `auth_rate_limits` table so limits hold across serverless instances. Over-limit requests get `429` with `Retry-After`.

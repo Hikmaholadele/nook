@@ -104,8 +104,10 @@ src/
     auth/              Sessions and accounts
     sync.ts            Server side of sync
     attachments.ts     Server side of image storage
+    email/             Outgoing email (password reset)
 drizzle/               SQL migrations
 e2e/                   Browser tests
+scripts/               Migrations and the Vercel build
 public/                PWA manifest, icons, service worker
 docs/                  Architecture and deployment guides
 ```
