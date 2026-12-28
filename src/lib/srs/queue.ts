@@ -130,6 +130,16 @@ export function buildQueue(
   };
 }
 
+/**
+ * The cards made from one note that can be studied today. Daily limits are
+ * left out: they pace what Nook picks, and here the person picked the cards.
+ * The answers still count towards the limits everywhere else.
+ */
+export function noteQueue(cards: Card[], noteId: string, now: number): StudyQueue {
+  const own = cards.filter((c) => c.noteId === noteId);
+  return buildQueue(own, [], now, { newPerDay: Infinity, reviewsPerDay: Infinity });
+}
+
 /** Picks the next card to show, honouring learning cards' due times. */
 export function nextCard(queue: Card[], now: number): Card | undefined {
   const dueNow = queue.find((c) => c.state === "new" || c.due <= now);

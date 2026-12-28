@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card, CardState, ReviewLog } from "../model";
-import { buildQueue, computeStats, dayKey, nextCard, startOfDay, startOfTomorrow } from "./queue";
+import { buildQueue, computeStats, dayKey, nextCard, noteQueue, startOfDay, startOfTomorrow } from "./queue";
 import { DAY, MINUTE, initialSrsState } from "./scheduler";
 
 const NOW = new Date(2026, 11, 15, 12, 0, 0).getTime();
@@ -153,6 +153,34 @@ describe("computeStats", () => {
     const s = computeStats([], [log("c", NOW, "review")], NOW, 14);
     expect(s.history).toHaveLength(14);
     expect(s.history.at(-1)).toEqual({ day: dayKey(NOW), count: 1 });
+  });
+});
+
+describe("noteQueue", () => {
+  it("takes only the note's cards that can be studied today", () => {
+    const mine = { noteId: "n1" };
+    const fresh = card(mine);
+    const due = card({ ...mine, state: "review", due: NOW - DAY });
+    const learning = card({ ...mine, state: "learning", due: NOW + 5 * MINUTE });
+    const cards = [
+      fresh,
+      due,
+      learning,
+      card({ ...mine, state: "review", due: NOW + 2 * DAY }),
+      card({ ...mine, due: startOfTomorrow(NOW) }), // skipped until tomorrow
+      card({ ...mine, suspended: true }),
+      card({ ...mine, deletedAt: NOW }),
+      card({ noteId: "n2" }),
+      card(),
+    ];
+    const q = noteQueue(cards, "n1", NOW);
+    expect(q.cards.map((c) => c.id)).toEqual([learning.id, due.id, fresh.id]);
+    expect(q.counts).toEqual({ learning: 1, review: 1, new: 1 });
+  });
+
+  it("is not cut off by daily limits", () => {
+    const cards = Array.from({ length: 250 }, () => card({ noteId: "n1" }));
+    expect(noteQueue(cards, "n1", NOW).cards).toHaveLength(250);
   });
 });
 

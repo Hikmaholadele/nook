@@ -93,7 +93,9 @@ test("notes", async ({ page, account }) => {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Make flashcards" }).click();
   await check(page, "make flashcards");
-  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").getByRole("button", { name: "Add 1 card" }).click();
+  await expect(page.getByRole("link", { name: "Study 1 card" })).toBeVisible();
+  await check(page, "a note with cards to study");
 
   await page.getByRole("button", { name: "Select notes" }).click();
   await noteInList(page, "Cells").getByRole("checkbox").click();

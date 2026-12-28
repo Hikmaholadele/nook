@@ -10,7 +10,14 @@ if (!url) {
   process.exit(1);
 }
 
-const client = postgres(url, { max: 1, prepare: false });
+const client = postgres(url, {
+  max: 1,
+  prepare: false,
+  // Postgres notes on every run that the migrations table already exists, which looks like an error in build logs.
+  onnotice: (notice) => {
+    if (notice.severity !== "NOTICE") console.warn(notice.message);
+  },
+});
 try {
   await migrate(drizzle(client), { migrationsFolder: "drizzle" });
   console.log("Migrations applied.");
