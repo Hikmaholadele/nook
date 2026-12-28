@@ -22,7 +22,7 @@ import {
   wouldCycle,
 } from "./actions";
 import { NookDB } from "./local/db";
-import { live } from "./local/repo";
+import { live, remove, update } from "./local/repo";
 import { schedulerConfigFor } from "./srs/deck-options";
 
 const fresh = () => new NookDB(`actions-${Math.random()}`);
@@ -149,6 +149,24 @@ describe("flashcards", () => {
     const { card: answered } = await answerCard(db, card, 3, 1000, now, config);
     expect(answered).toMatchObject({ state: "learning", step: 1, due: now + 120 * 60_000 });
   });
+});
+
+it("keeps an edit or deletion that arrives from another device during a review", async () => {
+  const db = fresh();
+  const deck = await createDeck(db, "D");
+  const [shown] = await createCards(db, deck.id, [{ front: "Q", back: "A" }]);
+  await update(db, "cards", shown.id, { back: "Better answer" });
+
+  const { card: answered, logId } = await answerCard(db, shown, 4, 1000);
+  expect(answered).toMatchObject({ back: "Better answer", state: "review" });
+
+  await update(db, "cards", shown.id, { front: "Better question" });
+  await undoAnswer(db, shown, logId);
+  expect(await db.cards.get(shown.id)).toMatchObject({ front: "Better question", back: "Better answer", state: "new", reps: 0 });
+
+  await remove(db, "cards", [shown.id]);
+  await undoAnswer(db, shown, null);
+  expect(await live(db, "cards")).toEqual([]);
 });
 
 it("skips a card until tomorrow without changing its schedule, and undoes it", async () => {

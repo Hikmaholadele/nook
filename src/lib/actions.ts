@@ -14,6 +14,7 @@ import {
   type Notebook,
   type Rating,
   type ReviewLog,
+  type SrsState,
   type Tag,
 } from "./model";
 import { mergeNote } from "./sync/note-merge";
@@ -263,6 +264,11 @@ export async function generateCardsFromNote(db: NookDB, note: Note, deckId: stri
   return fresh.length;
 }
 
+/** The part of a card that studying changes. The rest may be newer in the database than on screen. */
+function scheduleOf({ state, due, interval, ease, reps, lapses, step, lastReviewedAt }: SrsState): SrsState {
+  return { state, due, interval, ease, reps, lapses, step, lastReviewedAt };
+}
+
 /** Records an answer: reschedules the card and logs the review, atomically. */
 export async function answerCard(
   db: NookDB,
@@ -272,7 +278,7 @@ export async function answerCard(
   now = Date.now(),
   config: SchedulerConfig = DEFAULT_CONFIG,
 ): Promise<{ card: Card; logId: string }> {
-  const next = schedule(card, rating, now, config);
+  const next = scheduleOf(schedule(card, rating, now, config));
   const log: ReviewLog = {
     ...syncFields(now),
     cardId: card.id,
@@ -283,12 +289,11 @@ export async function answerCard(
     intervalAfter: next.interval,
     durationMs: Math.max(0, Math.min(Math.round(durationMs), 86_400_000)),
   };
-  let saved!: Card;
-  await db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
-    [saved] = await save(db, "cards", { ...card, ...next });
+  return db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
+    const saved = await update(db, "cards", card.id, next);
     await save(db, "reviewLogs", log);
+    return { card: saved ?? { ...card, ...next }, logId: log.id };
   });
-  return { card: saved, logId: log.id };
 }
 
 /**
@@ -299,16 +304,20 @@ export async function skipCard(db: NookDB, card: Card, now = Date.now()): Promis
   await update(db, "cards", card.id, { due: startOfTomorrow(now) });
 }
 
-/** Undoes an answer, a skip or a suspension by restoring the card's previous state. */
+/**
+ * Undoes an answer, a skip or a suspension by restoring the card's previous
+ * schedule. Its text, deck or deletion may have changed on another device
+ * since; that is kept.
+ */
 export async function undoAnswer(db: NookDB, before: Card, logId: string | null): Promise<void> {
   await db.transaction("rw", db.cards, db.reviewLogs, db.outbox, async () => {
-    await save(db, "cards", before);
+    await update(db, "cards", before.id, { ...scheduleOf(before), suspended: before.suspended });
     if (logId) await remove(db, "reviewLogs", [logId]);
   });
 }
 
 export async function resetCard(db: NookDB, card: Card): Promise<void> {
-  await save(db, "cards", { ...card, ...initialSrsState(Date.now()) });
+  await update(db, "cards", card.id, initialSrsState(Date.now()));
 }
 
 export function normaliseUrl(input: string): string {
