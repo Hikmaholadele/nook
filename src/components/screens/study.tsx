@@ -168,7 +168,8 @@ export function StudyScreen() {
                         >
                           Cards
                         </Link>
-                        <Button size="sm" variant="ghost" className="ml-auto" aria-label={`Delete ${d.name}`} onClick={() => setDeleting(d)}>
+                        {/* On a touch screen the deck slides to delete, and its Edit dialog has the button too. */}
+                        <Button size="sm" variant="ghost" className="ml-auto pointer-coarse:hidden" aria-label={`Delete ${d.name}`} onClick={() => setDeleting(d)}>
                           <Trash2 size={14} /> Delete
                         </Button>
                       </div>

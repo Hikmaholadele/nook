@@ -90,7 +90,7 @@ test("swiping a note uncovers Delete, and a long swipe deletes", async ({ page }
   await expect(noteInList(page, "Plants")).toBeVisible();
 });
 
-test("decks and cards can be deleted by swiping, and decks with a button", async ({ page }) => {
+test("decks and cards can be deleted by swiping", async ({ page }) => {
   await open(page, "Study");
   for (const name of ["Capitals", "Verbs"]) {
     await page.getByRole("button", { name: "New deck" }).tap();
@@ -114,14 +114,17 @@ test("decks and cards can be deleted by swiping, and decks with a button", async
   await expect(card).toBeVisible();
 
   await open(page, "Study");
+  const remove = page.getByRole("button", { name: "Delete Capitals" });
+  await expect(remove).toHaveCount(0); // the button on the deck is for a mouse
   await swipe(page, deck("Capitals"), -100);
-  await deck("Capitals").getByRole("button", { name: "Delete Capitals" }).last().tap();
+  await expect(remove).toHaveCount(1);
+  await remove.tap();
   const dialog = page.getByRole("dialog", { name: "Delete deck?" });
   await expect(dialog).toContainText("“Capitals” and its 1 card will be deleted");
   await dialog.getByRole("button", { name: "Cancel" }).tap();
   await expect(deck("Capitals")).toBeVisible();
 
-  await deck("Capitals").getByRole("button", { name: "Delete Capitals" }).tap();
+  await swipe(page, deck("Capitals"), -260);
   await dialog.getByRole("button", { name: "Delete deck" }).tap();
   await expect(deck("Capitals")).toHaveCount(0);
   await expect(deck("Verbs")).toBeVisible();

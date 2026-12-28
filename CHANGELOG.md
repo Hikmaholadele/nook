@@ -8,7 +8,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 - Save button in the note editor. It saves at once and says so, and on a phone it goes back to the list. Notes still save by themselves while you type.
 - Swipe left to delete, on touch screens: notes in the list (they go to the trash, with Undo), study decks (after a confirmation) and the cards in a deck (with Undo). Slide a little to uncover the Delete button, or more than half way to delete directly.
-- Delete button on each deck on the Study page. Before, deleting a deck was only possible inside its Edit dialog.
+- Delete button on each deck on the Study page, when used with a mouse (on a touch screen, swipe the deck). Before, deleting a deck was only possible inside its Edit dialog.
 
 ### Changed
 
