@@ -3,6 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo } from "react";
 import type { Note, Notebook, Tag } from "@/lib/model";
+import { asTree } from "@/lib/notebook-move";
 import { useDb } from "../app-provider";
 
 export interface NotesData {
@@ -39,7 +40,7 @@ export function useNotesData(): NotesData {
       if (!tagById.has(l.tagId)) continue;
       tagsByNote.set(l.noteId, [...(tagsByNote.get(l.noteId) ?? []), l.tagId]);
     }
-    const notebooks = [...(raw?.notebooks ?? [])].sort(
+    const notebooks = asTree(raw?.notebooks ?? []).sort(
       (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
     );
     return {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  asTree,
   describePlacement,
   dropPositionAt,
   planKeyMove,
@@ -28,6 +29,27 @@ const level = (list: Nb[], parentId: string | null) => siblingsOf(list, parentId
 
 // a, b, c at the top; a contains a1, a2; a1 contains a1x.
 const tree = (): Nb[] => [nb("a", null, 1), nb("b", null, 2), nb("c", null, 3), nb("a1", "a", 1), nb("a2", "a", 2), nb("a1x", "a1", 1)];
+
+describe("asTree", () => {
+  it("leaves a sound tree as it is", () => {
+    expect(asTree(tree())).toEqual(tree());
+  });
+
+  it("brings a notebook whose parent is gone to the top level, with what is in it", () => {
+    const list = asTree(tree().filter((n) => n.id !== "a"));
+    expect(level(list, null)).toEqual(["a1", "a2", "b", "c"]);
+    expect(level(list, "a1")).toEqual(["a1x"]);
+  });
+
+  it("opens a ring at the same notebook whatever the order", () => {
+    const ring = [nb("z", "y", 1), nb("y", "x", 1), nb("x", "z", 1), nb("below", "y", 2), nb("self", "self", 1)];
+    for (const list of [asTree(ring), asTree([...ring].reverse())]) {
+      expect(level(list, null).sort()).toEqual(["self", "x"]);
+      expect(level(list, "x")).toEqual(["y"]);
+      expect(level(list, "y")).toEqual(["z", "below"]);
+    }
+  });
+});
 
 describe("planNotebookMove", () => {
   it("reorders among siblings with a single change", () => {

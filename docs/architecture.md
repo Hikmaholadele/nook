@@ -46,7 +46,7 @@ The order of the notes list is a pure function, `sortNotes()` in `src/lib/note-s
 
 Bulk changes to notes live in `src/lib/note-bulk.ts`. Each one runs in a single transaction, writes only the notes whose value changes (so nothing else is queued for sync) and returns an `undo` that restores just the field it changed on the current record, keeping edits made in between. Undo never brings back a note whose trash was emptied. The selection itself is view state: `src/lib/selection.ts` has the click and range rules, and `useSelection` ties a selection to the list it was started in. Notes in the trash keep their tag links; emptying the trash removes them.
 
-On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, for example), and deleting a notebook moves its notes to Unfiled rather than deleting them.
+On the server every synced table has the primary key `(user_id, id)`, so ids are scoped per account and one user can never collide with or overwrite another's rows. Relationships are indexed but not enforced with foreign keys: records are created offline and can arrive in any order, and deletes are soft. The app resolves dangling references (a note whose notebook was deleted shows as Unfiled, and a notebook whose parent was deleted shows at the top level, see `asTree()` in `src/lib/notebook-move.ts`), and deleting a notebook moves its notes to Unfiled rather than deleting them.
 
 ## Sync protocol
 
