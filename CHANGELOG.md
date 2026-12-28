@@ -41,6 +41,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Holding a key down during a review acts on one card only. Previously holding Space or Enter kept showing answers and rating them Good, card after card.
 - When an answer, a skip or an undo cannot be saved during a review, for example because the device is full, the page says so and the buttons keep working. Previously they stayed disabled until the page was reloaded.
 - Pressing Undo twice in quick succession during a review no longer skips an answer: previously the earlier answer stayed as it was but could no longer be undone.
+- Answering a card, or undoing an answer, a skip or a suspension, no longer brings back the old text of a card that was edited on another device in the meantime, nor a card that was deleted there.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.
 - Tags can be edited with the keyboard and on touch screens: choose a tag in the sidebar, then the button next to the "Tags" heading. Previously this needed a double-click or right-click.
