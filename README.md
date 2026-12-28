@@ -121,3 +121,7 @@ Nook is ready to deploy to Vercel with a Postgres database. See [docs/deployment
 - [Architecture](docs/architecture.md): data model, sync protocol, offline strategy, search and scheduling.
 - [Deployment](docs/deployment.md): Vercel setup, environment variables, migrations.
 - [Roadmap](ROADMAP.md) and [Changelog](CHANGELOG.md).
+
+## Licence
+
+Nook is released under the [MIT License](LICENSE).
