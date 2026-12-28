@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
-import { AuthRequestError, login, register } from "@/lib/auth-client";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { AuthRequestError, finishSignOut, login, register, unfinishedSignOut } from "@/lib/auth-client";
 import { returnPath, signInHref } from "@/lib/links";
 import { AuthCard, FormError } from "./auth-card";
 import { PasswordInput } from "./password-input";
@@ -21,6 +21,18 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   // The page to return to is unknown while rendering on the server.
   const returnTo = useSyncExternalStore(subscribeToNothing, () => returnPath(window.location.search), () => "/app");
   const { search } = new URL(signInHref(returnTo), "http://nook.invalid");
+
+  // Signed out while offline: the server still has to be told.
+  const [othersSignedIn, setOthersSignedIn] = useState(false);
+  useEffect(() => {
+    const finish = async () => {
+      await finishSignOut();
+      setOthersSignedIn(unfinishedSignOut() === "everywhere");
+    };
+    void finish();
+    window.addEventListener("online", finish);
+    return () => window.removeEventListener("online", finish);
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -59,6 +71,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         </>
       }
     >
+      <p role="status" className={othersSignedIn ? "mt-4 text-sm text-muted" : undefined}>
+        {othersSignedIn && "You are signed out here. Your other devices will be signed out once this one is online."}
+      </p>
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         {isRegister && (
           <div>
