@@ -10,6 +10,7 @@ import { Markdown } from "@/components/markdown";
 import { useStudyData } from "@/components/study/use-study-data";
 import { Button, IconButton, Spinner, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
+import { usePageKeys } from "@/components/use-page-keys";
 import { answerCard, skipCard, undoAnswer } from "@/lib/actions";
 import { update } from "@/lib/local/repo";
 import type { Card, Rating } from "@/lib/model";
@@ -62,6 +63,8 @@ function ReviewSession() {
   /** Set by the person's own actions, so focus is not taken when the page opens. */
   const moveFocus = useRef(false);
   const started = useRef(false);
+  /** The card last answered or set aside. It stays on screen until the list is read again, and must not be acted on twice. */
+  const handled = useRef<Card | null>(null);
 
   const note = useLiveQuery(async () => (noteId ? await db.notes.get(noteId) : undefined), [db, noteId]);
   const back =
@@ -141,10 +144,11 @@ function ReviewSession() {
 
   const rate = useCallback(
     async (rating: Rating) => {
-      if (!current || !revealed || busy) return;
+      if (!current || !revealed || busy || current === handled.current) return;
       const before = current;
       await saving(async () => {
         const { logId } = await answerCard(db, before, rating, performance.now() - shownAt.current, Date.now(), config);
+        handled.current = before;
         setHistory((h) => [...h.slice(-19), { before, logId }]);
         setAnswered((n) => n + 1);
         setNotice("");
@@ -161,12 +165,13 @@ function ReviewSession() {
   /** Takes the card out of the session without an answer. */
   const setAside = useCallback(
     async (how: "skip" | "suspend") => {
-      if (!current || busy) return;
+      if (!current || busy || current === handled.current) return;
       await saving(async () => {
         // Before saving: the next card can be on screen before the save returns.
         moveFocus.current = true;
         if (how === "skip") await skipCard(db, current);
         else await update(db, "cards", current.id, { suspended: true });
+        handled.current = current;
         setHistory((h) => [...h.slice(-19), { before: current, logId: null }]);
         // Undo brings the card back as a question.
         setRevealedId((id) => (id === current.id ? null : id));
@@ -188,8 +193,8 @@ function ReviewSession() {
     });
   }, [history, busy, saving, db]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  const onKey = useCallback(
+    (e: KeyboardEvent) => {
       if (ignoreForPageShortcuts(e.target)) return;
       const action = reviewShortcut(e, revealed);
       if (!action) return;
@@ -201,10 +206,10 @@ function ReviewSession() {
       else if (action.type === "rate") void rate(action.rating);
       else if (action.type === "undo") void undo();
       else void setAside(action.type);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, rate, undo, setAside, setRevealed]);
+    },
+    [revealed, rate, undo, setAside, setRevealed],
+  );
+  usePageKeys(onKey);
 
   if (!loaded) {
     return (
