@@ -36,6 +36,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- `/api/health` reports a deployment that cannot work: it answers `503` when database migrations are missing or `AUTH_SECRET` is not set or too short, and says which. Previously it answered `ok` while signing up failed. The migration script no longer prints notices that look like errors in the build log.
 - Opening a link to a page in Nook while signed out goes to that page after signing in or signing up. Previously it always ended on the start page.
 - On phones, a deck with a long name no longer pushes the deck list past the edge of the Study page.
 - Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
