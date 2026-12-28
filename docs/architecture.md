@@ -132,6 +132,8 @@ With Cache Components on, Next.js hides a screen when you leave it instead of un
 
 `src/lib/srs/queue.ts` builds the daily queue (learning, then most-overdue reviews, then new cards), applies daily limits minus what was already studied today, and computes statistics (streak, retention, history, forecast) in the user's local time zone.
 
+Reviewing one note's cards (`/app/study/review?note=<id>`) uses `noteQueue()`: the same order and due dates, but no daily limits, because the person chose the cards. The answers are logged as usual, so they count towards the limits of the other queues.
+
 Skipping a card (`skipCard()`) sets its due date to the start of the next local day and changes nothing else, so no extra field is needed and the skip syncs. The queue therefore leaves out new cards that are not due yet. An overdue card that is skipped loses the credit the scheduler gives for remembering it late.
 
 `src/lib/srs/insights.ts` computes the charts that look further back, from the same `reviewLogs`: reviews per day for the past year, and retention per deck and per week. A log only names its card, so the deck comes from the card, including deleted cards, whose answers still belong to the deck's history. The heatmap's shades are equal steps up to the 90th percentile of the days with reviews, so one very long day does not wash out the others. Retention counts answers to cards in the review state (`testsMemory()` in `queue.ts`), everywhere it is shown.

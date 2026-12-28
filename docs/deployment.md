@@ -46,23 +46,35 @@ Everything except password reset works without the email variables. Any SMTP pro
 
 Emails come from that address, and Gmail limits how many can be sent each day. For more volume, or to send from your own domain, use an email service and verify the domain there.
 
-## 4. Apply database migrations
+## 4. Database migrations
 
-Run once before the first deploy, and again whenever a release adds a file under `drizzle/`:
+On Vercel there is nothing to do: the `vercel-build` script (`scripts/vercel-build.mjs`) applies pending migrations before every **production** build, and fails the build with a clear message if `DATABASE_URL` is missing. Preview builds skip migrations, so a preview of a change that adds one needs its own, migrated database.
+
+On other hosts, or to migrate a preview database, run this before the first deploy and whenever a release adds a file under `drizzle/`:
 
 ```bash
 DATABASE_URL="postgres://..." npm run db:migrate
 ```
 
-Use the direct (non-pooled) connection string for migrations if your provider offers one. Migrations are idempotent; re-running them is safe.
-
-On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel-build.mjs`) applies pending migrations before every **production** build, and fails the build with a clear message if `DATABASE_URL` is missing. Preview builds skip migrations.
+Use the direct (non-pooled) connection string for this if your provider offers one. Only migrations that have not been applied yet are run, so repeating it is safe.
 
 ## 5. Deploy and verify
 
 1. Deploy.
-2. Open `https://<your-domain>/api/health`. It should return `{"status":"ok"}`. A `503` means the database is unreachable or `DATABASE_URL` is wrong.
-3. Create an account, write a note, and open the app on a second device to confirm sync.
+2. Open `https://<your-domain>/api/health`. It should return `{"status":"ok"}`. Otherwise it answers `503` and says what is wrong; the function logs have the details.
+
+   | Answer contains | Meaning |
+   | --- | --- |
+   | `"database":"unreachable"` | `DATABASE_URL` is missing or wrong, or the database is down. |
+   | `"database":"not migrated"` | The database lacks migrations this release needs. See step 4. |
+   | `"auth":"not configured"` | `AUTH_SECRET` is missing or shorter than 32 characters. |
+
+3. Create an account, write a note, and sign in on a second device to confirm sync.
+4. If you set up email, use "Forgot password?" on the sign-in page to check that the message arrives. The health check does not cover email.
+
+## Going back to an earlier release
+
+Redeploy or promote the earlier deployment in Vercel. The database is not rolled back, and does not need to be for the migrations so far (`0000` to `0004`): they only add tables and nullable columns, which earlier releases ignore. Do not restore an older copy of the database just to undo a release, because that loses what was written since.
 
 ## Continuous integration
 
@@ -73,8 +85,12 @@ On Vercel this happens automatically: the `vercel-build` script (`scripts/vercel
 - **One database per environment.** Preview deployments share whatever `DATABASE_URL` they are given; use a separate database (for example a Neon branch) for previews if you want isolation.
 - **Request size.** Vercel functions limit request and response bodies to 4.5 MB. Sync sends about 2 MB and returns about 3 MB at a time, so the only practical limit is a single note over 1,000,000 characters. Such a note stays on the device it was written on, and the sync status says so.
 - **Images live in Postgres.** Each account can store up to 50 MB of images, which counts towards the database size of your plan. The limit is `MAX_ACCOUNT_IMAGE_BYTES` in `src/lib/attachments/image.ts`.
+- **Sign-up is open.** Anyone who can open the site can create an account; there is no setting to close registration.
 - **No email verification.** An account can be created with an address its owner does not control or mistyped, and a mistyped address cannot receive a reset link.
 - **Failed reset emails are only logged.** The page gives the same answer either way so it does not reveal which addresses have accounts. Look for "Could not send a password reset email" in the function logs.
 - **Rate limiting is per account and per client address.** The client address comes from `x-forwarded-for`, which Vercel sets. Behind a proxy that does not set it, all clients share one address bucket. For heavy abuse, add Vercel Firewall rules as well.
-- **Clock-based conflict resolution.** Concurrent edits to the same record resolve by the editing device's clock (last write wins). A device with a badly wrong clock can win or lose conflicts unexpectedly.
+- **Clock-based conflict resolution.** Edits to the same note on two devices are merged. Where that is not possible, and for everything else (decks, cards, notebooks, saved links), the later edit wins by the editing device's clock. A device with a badly wrong clock can win or lose conflicts unexpectedly.
 - **Service worker in production only.** Offline support is active in production builds, not in `npm run dev`.
+- **No account page.** Changing a password goes through the reset email, so it needs the email variables. Changing the name or email address, or deleting an account, has to be done in the database.
+- **Large accounts.** With several thousand notes, opening the app pauses for a moment while the search index is built on the device.
+- **Tested in Chromium only.** The automated browser and accessibility tests run in Chromium. Firefox, Safari and screen readers have not been tested systematically.

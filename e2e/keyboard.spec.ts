@@ -69,6 +69,31 @@ test("focus follows a review session", async ({ page }) => {
   await expect(page).toHaveURL(/\/app\/study$/);
 });
 
+test("a key pressed the moment the next card appears counts", async ({ page }) => {
+  await open(page, "Notes");
+  await writeNote(page, "Capitals", "Capital of Kenya :: Nairobi\nCapital of Ghana :: Accra");
+  await page.getByRole("button", { name: "Make flashcards" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add 2 cards" }).click();
+  await expect(page.getByText("Added 2 flashcards.")).toBeVisible();
+  await open(page, "Study");
+  await page.getByRole("link", { name: "Study 2 cards" }).click();
+  await expect(page.getByRole("group", { name: "Question" })).toHaveText("Capital of Kenya");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Answer" })).toHaveText("Nairobi");
+
+  // Faster than a test, or a person, could react to seeing the card.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (document.querySelector("[aria-label=Question]")?.textContent !== "Capital of Ghana") return;
+      observer.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+  });
+  await page.keyboard.press("4");
+  await expect(page.getByRole("group", { name: "Answer" })).toHaveText("Accra");
+});
+
 test("trashing a note moves on to the next one in the list", async ({ page }) => {
   await open(page, "Notes");
   for (const title of ["First", "Second", "Third"]) await writeNote(page, title, `About ${title}`);

@@ -4,6 +4,12 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-31
+
+The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.
+
+Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel applies them during a production build; elsewhere run `npm run db:migrate`. They only add tables and nullable columns. Password reset needs the `SMTP_*` variables; everything else works without new configuration.
+
 ### Security
 
 - Rate limiting for sign-in (per account and per client address) and registration (per client address), backed by a new `auth_rate_limits` table so limits hold across serverless instances. Over-limit requests get `429` with `Retry-After`.
@@ -14,6 +20,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Save links from other apps: with Nook installed, choose it in the system's share menu and the "Save a link" form opens with the link, title and any text filled in. Works offline. Available where browsers support it: Chrome, Edge and Samsung Internet on Android, and Chrome and Edge on computers whose system has a share menu, but not on iPhone and iPad or in Firefox. An app installed earlier may take a while to show up in the share menu, until the browser updates it. No database migration.
 - Study activity heatmap on the Study page: reviews on every day of the past year, with the total, the number of days studied and the longest streak. Point at a day or tap it to read it, or use the arrow keys.
 - Retention for each deck: the Study page compares decks over the last 30 days, weakest first, and a deck's page shows its retention week by week for the last 12 weeks. Only cards that were due for review count, as in the retention figure at the top of the Study page. Both use the reviews already recorded, so earlier study shows up at once. No database migration.
+- Study the cards of one note: when some of them are new or due, "Study 3 cards" appears below the note and starts a review of only those. Daily limits do not hold any of them back, but the answers count towards the limits as usual. No database migration.
 - Skip or suspend a card while reviewing, with the buttons on the card or the keys S and X. A skipped card is left out until tomorrow and keeps its place in the schedule; a suspended one stays out until you resume it from its deck. Undo (Z) brings either back, and both sync to your other devices. No database migration.
 - "Skip to content" link, the first Tab stop on every signed-in screen.
 - Automated accessibility checks of every screen and dialog in both themes, and browser tests for using Nook without a mouse, run on every pull request.
@@ -35,11 +42,13 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ### Fixed
 
+- `/api/health` reports a deployment that cannot work: it answers `503` when database migrations are missing or `AUTH_SECRET` is not set or too short, and says which. Previously it answered `ok` while signing up failed. The migration script no longer prints notices that look like errors in the build log.
 - Opening a link to a page in Nook while signed out goes to that page after signing in or signing up. Previously it always ended on the start page.
 - On phones, a deck with a long name no longer pushes the deck list past the edge of the Study page.
 - Reviewing with a screen reader or the keyboard: focus moves to the answer when it is shown and to the next question after rating, so both are read out. Previously focus was lost at every step. Enter and Space press the button or link that has focus (Undo, or back to Study) instead of showing the answer. That includes the ratings: pressing Enter on "Again", for example, used to rate the card Good.
 - Holding a key down during a review acts on one card only. Previously holding Space or Enter kept showing answers and rating them Good, card after card.
 - When an answer, a skip or an undo cannot be saved during a review, for example because the device is full, the page says so and the buttons keep working. Previously they stayed disabled until the page was reloaded.
+- Pressing a key twice in quick succession during a review never answers, skips or suspends the same card twice. Previously this could happen while the next card was still loading, and Undo then seemed to do nothing the first time. A key pressed at the very moment the next card appears is no longer ignored.
 - Pressing Undo twice in quick succession during a review no longer skips an answer: previously the earlier answer stayed as it was but could no longer be undone.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.
