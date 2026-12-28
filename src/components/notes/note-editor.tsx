@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Archive,
@@ -46,6 +47,7 @@ import { setTaskChecked } from "@/lib/markdown/tasks";
 import { editorShortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
 import { update } from "@/lib/local/repo";
 import type { Note, NoteText } from "@/lib/model";
+import { noteQueue } from "@/lib/srs/queue";
 import { mapOffset } from "@/lib/sync/text-merge";
 import { displayTitle, relativeTime, safeFileName, wikiLinks, wordCount } from "@/lib/text";
 import { useDb } from "../app-provider";
@@ -53,6 +55,7 @@ import { Markdown } from "../markdown";
 import { useMacKeys } from "../shortcut-sheet";
 import { useToast } from "../toast";
 import { Button, IconButton, Modal, Spinner, TagDot, cn } from "../ui";
+import { useNow } from "../use-now";
 import { NoteImages } from "./note-images";
 import type { NotesData } from "./use-notes-data";
 import { VersionHistory } from "./version-history";
@@ -345,11 +348,13 @@ export function NoteEditor({
       ),
     [data.notes, note.id, myTitle],
   );
-  const cardCount = useLiveQuery(
-    () => db.cards.where("noteId").equals(note.id).filter((c) => c.deletedAt === null).count(),
+  const cards = useLiveQuery(
+    () => db.cards.where("noteId").equals(note.id).filter((c) => c.deletedAt === null).toArray(),
     [db, note.id],
-    0,
   );
+  const cardCount = cards?.length ?? 0;
+  const now = useNow();
+  const toStudy = useMemo(() => noteQueue(cards ?? [], note.id, now).cards.length, [cards, note.id, now]);
   const inTrash = note.deletedAt !== null;
   const words = wordCount(content);
 
@@ -592,9 +597,14 @@ export function NoteEditor({
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-t border-border px-4 py-1.5 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-x-3 whitespace-nowrap border-t border-border px-4 py-1.5 text-xs text-muted">
         <span>{words} word{words === 1 ? "" : "s"}</span>
         {cardCount > 0 && <span>{cardCount} flashcard{cardCount === 1 ? "" : "s"}</span>}
+        {toStudy > 0 && (
+          <Link href={`/app/study/review?note=${note.id}`} className="font-medium text-accent hover:underline">
+            Study {toStudy} card{toStudy === 1 ? "" : "s"}
+          </Link>
+        )}
         <span className="ml-auto">Edited {relativeTime(note.updatedAt)}</span>
       </div>
 

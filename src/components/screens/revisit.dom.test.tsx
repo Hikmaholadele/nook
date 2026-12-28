@@ -2,7 +2,7 @@
 import { Activity, act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { createCards, createDeck, saveBookmark } from "@/lib/actions";
+import { createCards, createDeck, createNote, saveBookmark } from "@/lib/actions";
 import { NookDB } from "@/lib/local/db";
 import { SearchIndex } from "@/lib/search/index";
 import { DEFAULT_LIMITS } from "@/lib/srs/queue";
@@ -95,6 +95,26 @@ it("starts each review session afresh", async () => {
   expect(button("Undo").disabled).toBe(true);
 });
 
+it("starts afresh when going from one note's cards to another's", async () => {
+  const deck = await createDeck(db, "Animals");
+  const cats = await createNote(db, { title: "Cats" });
+  const dogs = await createNote(db, { title: "Dogs" });
+  await createCards(db, deck.id, [
+    { front: "Q1", back: "A1", noteId: cats.id },
+    { front: "Q2", back: "A2", noteId: dogs.id },
+  ]);
+  show(<ReviewScreen />, `note=${cats.id}`);
+  await until(() => container.textContent!.includes("Q1") && container.querySelector("h1")!.textContent === "Review: Cats");
+  click("Show answer");
+  click("Easy");
+  await until(() => container.textContent!.includes("You reviewed 1 card."));
+  expect([...container.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(Array(2).fill(`/app/notes?id=${cats.id}`));
+
+  show(<ReviewScreen />, `note=${dogs.id}`);
+  await until(() => container.textContent!.includes("Q2") && container.querySelector("h1")!.textContent === "Review: Dogs");
+  expect(button("Undo").disabled).toBe(true);
+});
+
 it("hides an answer that was showing when the review was left", async () => {
   const deck = await createDeck(db, "Animals");
   await createCards(db, deck.id, [{ front: "Q1", back: "A1" }]);
@@ -116,7 +136,8 @@ it("hides the answer when the same card comes straight back", async () => {
   await until(() => container.textContent!.includes("Q1"));
   click("Show answer");
   click("Again");
-  await until(() => container.textContent!.includes("learning"));
+  // Undo is offered once the answer has been saved.
+  await until(() => container.textContent!.includes("0 new, 1 learning") && !button("Undo").disabled);
   expect(container.textContent).toContain("Q1");
   expect(container.textContent).not.toContain("A1");
 });

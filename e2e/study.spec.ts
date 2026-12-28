@@ -63,3 +63,28 @@ test("cards are skipped until tomorrow or suspended during a review", async ({ p
   await expect(question).toHaveText("Capital of Kenya");
   await expect(page.getByText("Left: 1 new, 0 learning, 0 due")).toBeAttached();
 });
+
+test("the cards of one note are studied from the note", async ({ page, account }) => {
+  expect(account.email).toBeTruthy();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Notes" }).click();
+  for (const [title, line] of [["Capitals", "Capital of Kenya :: Nairobi"], ["Verbs", "To be :: Ser"]]) {
+    await writeNote(page, title, line);
+    await expect(page.getByRole("link", { name: /^Study \d/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Make flashcards" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Add 1 card" }).click();
+    await expect(page.getByRole("link", { name: "Study 1 card" })).toBeVisible();
+  }
+
+  await page.getByRole("link", { name: "Study 1 card" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Review: Verbs" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Question" })).toHaveText("To be");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("4");
+  // The other note's card is still due, but is not part of this session.
+  await expect(page.getByRole("heading", { name: "Session complete" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Back to note" }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Verbs");
+  await expect(page.getByText("1 flashcard", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Study \d/ })).toHaveCount(0);
+});
