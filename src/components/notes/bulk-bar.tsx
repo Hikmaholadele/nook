@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { Archive, ArchiveRestore, FolderInput, Pin, PinOff, RotateCcw, Tag as TagIcon, Trash2 } from "lucide-react";
 import { ensureTag } from "@/lib/actions";
 import type { Note, Notebook } from "@/lib/model";
@@ -16,8 +16,29 @@ import {
 import { countNotes } from "@/lib/text";
 import { useDb } from "../app-provider";
 import { useToast } from "../toast";
-import { Button, IconButton, Input, Modal, TagDot } from "../ui";
+import { Button, Input, Modal, TagDot } from "../ui";
 import type { NotesData } from "./use-notes-data";
+
+/** An icon with a short name under it. `label` is the full name, and has to contain the short one. */
+function BulkButton({
+  label,
+  text = label,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; text?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="flex min-w-13 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[11px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+      {...props}
+    >
+      {children}
+      {text}
+    </button>
+  );
+}
 
 /** Actions for the notes selected in the list. `onDone` runs after each one. */
 export function BulkBar({
@@ -75,20 +96,20 @@ export function BulkBar({
           </Button>
         ) : (
           <>
-            <IconButton label="Move to notebook" disabled={none} onClick={() => setDialog("move")}>
+            <BulkButton label="Move to notebook" text="Move" disabled={none} onClick={() => setDialog("move")}>
               <FolderInput size={17} />
-            </IconButton>
-            <IconButton label="Edit tags" disabled={none} onClick={() => setDialog("tag")}>
+            </BulkButton>
+            <BulkButton label="Edit tags" text="Tags" disabled={none} onClick={() => setDialog("tag")}>
               <TagIcon size={17} />
-            </IconButton>
-            <IconButton
+            </BulkButton>
+            <BulkButton
               label={allPinned ? "Unpin" : "Pin"}
               disabled={none}
               onClick={() => void run(pinNotes(db, ids, !allPinned), (n) => `${allPinned ? "Unpinned" : "Pinned"} ${n}.`)}
             >
               {allPinned ? <PinOff size={17} /> : <Pin size={17} />}
-            </IconButton>
-            <IconButton
+            </BulkButton>
+            <BulkButton
               label={allArchived ? "Unarchive" : "Archive"}
               disabled={none}
               onClick={() =>
@@ -98,9 +119,9 @@ export function BulkBar({
               }
             >
               {allArchived ? <ArchiveRestore size={17} /> : <Archive size={17} />}
-            </IconButton>
-            <IconButton
-              label="Move to trash"
+            </BulkButton>
+            <BulkButton
+              label="Move to trash" text="Trash"
               disabled={none}
               onClick={() => {
                 onTrash(ids);
@@ -108,7 +129,7 @@ export function BulkBar({
               }}
             >
               <Trash2 size={17} />
-            </IconButton>
+            </BulkButton>
           </>
         )}
       </div>

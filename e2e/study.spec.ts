@@ -88,3 +88,14 @@ test("the cards of one note are studied from the note", async ({ page, account }
   await expect(page.getByText("1 flashcard", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Study \d/ })).toHaveCount(0);
 });
+
+test("a deck is deleted with its button, after a confirmation", async ({ page, account }) => {
+  expect(account.email).toBeTruthy();
+  await page.goto("/app/study");
+  await page.getByRole("button", { name: "New deck" }).click();
+  await page.getByLabel("Deck name").fill("Capitals");
+  await page.getByRole("button", { name: "Create deck" }).click();
+  await page.getByRole("button", { name: "Delete Capitals" }).click();
+  await page.getByRole("dialog", { name: "Delete deck?" }).getByRole("button", { name: "Delete deck" }).click();
+  await expect(page.getByRole("heading", { name: "No decks yet" })).toBeVisible();
+});

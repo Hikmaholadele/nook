@@ -77,7 +77,7 @@ async function until(check: () => boolean) {
 }
 
 const list = () => container.querySelector('section[aria-label="Notes"]')!;
-const rows = () => [...list().querySelectorAll<HTMLButtonElement>("ul.divide-y > li > button")];
+const rows = () => [...list().querySelectorAll<HTMLButtonElement>("ul.divide-y > li [data-note-id]")];
 const row = (title: string) => rows().find((r) => r.textContent!.startsWith(title))!;
 const checked = () => rows().filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.getAttribute("aria-label"));
 const button = (name: string) =>

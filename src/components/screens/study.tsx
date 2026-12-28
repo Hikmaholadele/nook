@@ -1,24 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Brain, Flame, Layers, Plus, Target, Zap } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Brain, Flame, Layers, Plus, Target, Trash2, Zap } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { BarChart } from "@/components/bar-chart";
 import { ActivityHeatmap } from "@/components/study/activity-heatmap";
 import { DeckRetention } from "@/components/study/deck-retention";
+import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { useStudyData } from "@/components/study/use-study-data";
+import { useToast } from "@/components/toast";
 import { Button, Card, EmptyState, Input, Modal, Spinner, Textarea } from "@/components/ui";
+import { useListFocus } from "@/components/use-list-focus";
 import { useNow } from "@/components/use-now";
-import { createDeck } from "@/lib/actions";
+import { createDeck, deleteDeck } from "@/lib/actions";
+import type { Deck } from "@/lib/model";
 import { studyQueue } from "@/lib/srs/deck-options";
 import { computeStats } from "@/lib/srs/queue";
+
+const cardCount = (n: number) => `${n} card${n === 1 ? "" : "s"}`;
 
 export function StudyScreen() {
   const { db, settings } = useApp();
   const { decks, cards, logs, deckOf, loaded } = useStudyData();
   const now = useNow();
+  const notify = useToast();
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Deck | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { list, listProps } = useListFocus(heading);
 
   const stats = useMemo(() => computeStats(cards, logs, now, 30), [cards, logs, now]);
   const overall = useMemo(
@@ -93,7 +103,7 @@ export function StudyScreen() {
       </div>
 
       <section className="mt-8">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">Decks</h2>
+        <h2 ref={heading} tabIndex={-1} className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted outline-none">Decks</h2>
         {decks.length === 0 ? (
           <Card>
             <EmptyState
@@ -110,55 +120,61 @@ export function StudyScreen() {
             </EmptyState>
           </Card>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ul ref={list} {...listProps} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {decks.map((d) => {
               const info = perDeck.get(d.id)!;
               const c = info.queue.counts;
               const deckDue = c.new + c.learning + c.review;
               return (
                 <li key={d.id}>
-                  <Card className="flex h-full flex-col p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <Link href={`/app/study/deck?id=${d.id}`} className="min-w-0 hover:underline">
-                        <h3 className="truncate font-semibold">{d.name}</h3>
-                      </Link>
-                      <span className="shrink-0 text-xs text-muted">{info.total} cards</span>
-                    </div>
-                    {d.description && <p className="mt-1 line-clamp-2 text-sm text-muted">{d.description}</p>}
-                    <div className="mt-3 flex gap-4 text-xs">
-                      <span title="New cards available today">
-                        <span className="font-semibold text-fg">{c.new}</span> <span className="text-muted">new</span>
-                      </span>
-                      <span title="Cards in learning steps">
-                        <span className="font-semibold text-fg">{c.learning}</span> <span className="text-muted">learning</span>
-                      </span>
-                      <span title="Reviews due">
-                        <span className="font-semibold text-fg">{c.review}</span> <span className="text-muted">due</span>
-                      </span>
-                    </div>
-                    <div className="mt-4 flex gap-2">
-                      {deckDue === 0 ? (
-                        <span className="inline-flex h-8 items-center rounded-lg border border-dashed border-border px-3 text-sm text-muted">
-                          All done
-                        </span>
-                      ) : (
-                        <Link
-                          href={`/app/study/review?deck=${d.id}`}
-                          aria-label={`Study ${d.name}`}
-                          className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-sm font-medium text-accent-fg hover:bg-accent-hover"
-                        >
-                          Study
+                  <SwipeToDelete label={`Delete ${d.name}`} onDelete={() => setDeleting(d)}>
+                    <Card className="flex h-full flex-col p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <Link href={`/app/study/deck?id=${d.id}`} className="min-w-0 hover:underline">
+                          <h3 className="truncate font-semibold">{d.name}</h3>
                         </Link>
-                      )}
-                      <Link
-                        href={`/app/study/deck?id=${d.id}`}
-                        aria-label={`Cards in ${d.name}`}
-                        className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-surface-2"
-                      >
-                        Cards
-                      </Link>
-                    </div>
-                  </Card>
+                        <span className="shrink-0 text-xs text-muted">{cardCount(info.total)}</span>
+                      </div>
+                      {d.description && <p className="mt-1 line-clamp-2 text-sm text-muted">{d.description}</p>}
+                      <div className="mt-3 flex gap-4 text-xs">
+                        <span title="New cards available today">
+                          <span className="font-semibold text-fg">{c.new}</span> <span className="text-muted">new</span>
+                        </span>
+                        <span title="Cards in learning steps">
+                          <span className="font-semibold text-fg">{c.learning}</span> <span className="text-muted">learning</span>
+                        </span>
+                        <span title="Reviews due">
+                          <span className="font-semibold text-fg">{c.review}</span> <span className="text-muted">due</span>
+                        </span>
+                      </div>
+                      <div className="mt-4 flex gap-2">
+                        {deckDue === 0 ? (
+                          <span className="inline-flex h-8 items-center rounded-lg border border-dashed border-border px-3 text-sm text-muted">
+                            All done
+                          </span>
+                        ) : (
+                          <Link
+                            href={`/app/study/review?deck=${d.id}`}
+                            aria-label={`Study ${d.name}`}
+                            className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-sm font-medium text-accent-fg hover:bg-accent-hover"
+                          >
+                            Study
+                          </Link>
+                        )}
+                        <Link
+                          href={`/app/study/deck?id=${d.id}`}
+                          aria-label={`Cards in ${d.name}`}
+                          className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-surface-2"
+                        >
+                          Cards
+                        </Link>
+                        {/* On a touch screen the deck slides to delete, and its Edit dialog has the button too. */}
+                        <Button size="sm" variant="ghost" className="ml-auto pointer-coarse:hidden" aria-label={`Delete ${d.name}`} onClick={() => setDeleting(d)}>
+                          <Trash2 size={14} /> Delete
+                        </Button>
+                      </div>
+                    </Card>
+                  </SwipeToDelete>
                 </li>
               );
             })}
@@ -223,6 +239,37 @@ export function StudyScreen() {
       )}
 
       <DeckRetention decks={decks} deckOf={deckOf} logs={logs} now={now} />
+
+      <Modal
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title="Delete deck?"
+        footer={
+          <>
+            <Button variant="ghost" data-autofocus onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!deleting) return;
+                await deleteDeck(db, deleting.id);
+                setDeleting(null);
+                notify("Deck deleted.");
+              }}
+            >
+              Delete deck
+            </Button>
+          </>
+        }
+      >
+        {deleting && (
+          <p className="text-sm">
+            “{deleting.name}” and its {cardCount(perDeck.get(deleting.id)?.total ?? 0)} will be deleted on all your devices. This
+            cannot be undone. Notes the cards were made from are kept.
+          </p>
+        )}
+      </Modal>
 
       <DeckDialog open={creating} onClose={() => setCreating(false)} onCreate={async (n, d) => {
         await createDeck(db, n, d);

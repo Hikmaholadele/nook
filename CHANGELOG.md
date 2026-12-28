@@ -4,6 +4,16 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Save button in the note editor. It saves at once and says so, and on a phone it goes back to the list. Notes still save by themselves while you type.
+- Swipe left to delete, on touch screens: notes in the list (they go to the trash, with Undo), study decks (after a confirmation) and the cards in a deck (with Undo). Slide a little to uncover the Delete button, or more than half way to delete directly.
+- Delete button on each deck on the Study page, when used with a mouse (on a touch screen, swipe the deck). Before, deleting a deck was only possible inside its Edit dialog.
+
+### Changed
+
+- Buttons that were only an icon now show their name: Notebooks, Sort, Select and New note above the notes list, the actions for selected notes, Suspend and Resume on cards, and sync and Settings at the top on phones. On a phone the note editor's actions are in a "More" menu with names.
+
 ## [1.0.0] - 2026-12-31
 
 The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.

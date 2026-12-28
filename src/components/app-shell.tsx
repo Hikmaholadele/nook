@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bookmark,
   Brain,
+  CloudCheck,
   CloudOff,
   FileText,
   Home,
@@ -45,6 +46,9 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
   }, []);
 
   let icon = <RefreshCw size={14} className={cn(sync.state === "syncing" && "animate-spin")} />;
+  if (sync.state === "idle" && sync.pending === 0 && sync.lastSyncedAt) icon = <CloudCheck size={14} />;
+  /** For the phone header. The full text is still the button's name there. */
+  let short = sync.state === "syncing" ? "Syncing" : sync.lastSyncedAt ? "Synced" : "Not synced";
   let label =
     sync.state === "syncing"
       ? "Syncing…"
@@ -53,12 +57,15 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
         : "Not synced yet";
   if (sync.state === "offline") {
     icon = <CloudOff size={14} />;
+    short = "Offline";
     label = sync.pending ? `Offline · ${sync.pending} change${sync.pending === 1 ? "" : "s"} waiting` : "Offline";
   } else if (sync.state === "error") {
     icon = <TriangleAlert size={14} className="text-warning" />;
     label = sync.error ?? "Sync problem";
+    short = "Sync problem";
   } else if (sync.pending > 0 && sync.state === "idle") {
     label = `${sync.pending} change${sync.pending === 1 ? "" : "s"} to sync`;
+    short = `${sync.pending} change${sync.pending === 1 ? "" : "s"}`;
   }
 
   return (
@@ -66,13 +73,14 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
       type="button"
       onClick={() => void sync.syncNow()}
       title={sync.error ?? "Sync now"}
+      aria-label={compact ? (label.startsWith(short) ? label : `${short}: ${label}`) : undefined}
       className={cn(
         "flex items-center gap-2 rounded-lg text-xs text-muted hover:text-fg [&>svg]:shrink-0",
         compact ? "p-2" : "w-full px-3 py-2 text-left",
       )}
     >
       {icon}
-      <span className={compact ? "sr-only" : "truncate"}>{label}</span>
+      <span className="truncate">{compact ? short : label}</span>
     </button>
   );
 }
@@ -182,8 +190,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex items-center gap-1">
             <SyncIndicator compact />
-            <Link href="/app/settings" aria-label="Settings" className="p-2 text-muted">
-              <Settings size={18} />
+            <Link href="/app/settings" className="flex items-center gap-2 p-2 text-xs text-muted">
+              <Settings size={16} /> Settings
             </Link>
           </div>
         </header>
