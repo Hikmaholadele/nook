@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import Dexie from "dexie";
 import { Activity, act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -121,6 +122,7 @@ it("hides the answer when the same card comes straight back", async () => {
   expect(container.textContent).not.toContain("A1");
 });
 
+const question = () => container.querySelector("[aria-label=Question]")?.textContent;
 const press = (key: string, repeat = false) =>
   act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true })));
 
@@ -167,6 +169,37 @@ it("hides the answer of a card brought back after it was skipped", async () => {
   expect(container.textContent).not.toContain("A1");
 });
 
+it("acts once on a card that is still on screen after it was saved", async () => {
+  const deck = await createDeck(db, "Animals");
+  await createCards(db, deck.id, ["Q1", "Q2"].map((front) => ({ front, back: "A" })));
+  show(<ReviewScreen />);
+  await until(() => question() === "Q1");
+
+  // Hold back the list the screen reads, as a large library does.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const read = db.decks.filter.bind(db.decks);
+  const slow = vi.spyOn(db.decks, "filter").mockImplementation((fn) => {
+    const list = read(fn);
+    const toArray = list.toArray.bind(list);
+    list.toArray = (() => Dexie.Promise.resolve(held).then(() => toArray())) as typeof list.toArray;
+    return list;
+  });
+  press("s");
+  await until(() => container.textContent!.includes("Skipped until tomorrow: Q1") && !button("Suspend card").disabled);
+  expect(question()).toBe("Q1");
+  press("x");
+  await until(() => !button("Suspend card").disabled);
+  slow.mockRestore();
+  release();
+  await until(() => question() === "Q2");
+  expect(await db.cards.filter((c) => c.suspended).count()).toBe(0);
+
+  press("z");
+  await until(() => question() === "Q1");
+  expect(button("Undo").disabled).toBe(true);
+});
+
 it("undoes one step at a time, however quickly it is asked", async () => {
   const deck = await createDeck(db, "Animals");
   await createCards(db, deck.id, ["Q1", "Q2"].map((front) => ({ front, back: "A" })));
@@ -174,7 +207,7 @@ it("undoes one step at a time, however quickly it is asked", async () => {
   await until(() => container.textContent!.includes("Q1"));
   for (const front of ["Q1", "Q2"]) {
     press("x");
-    await until(() => container.textContent!.includes(`Suspended: ${front}`));
+    await until(() => container.textContent!.includes(`Suspended: ${front}`) && question() !== front);
   }
   press("z");
   press("z"); // while the first is still being saved
