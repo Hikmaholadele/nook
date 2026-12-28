@@ -43,6 +43,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 - Pressing Undo twice in quick succession during a review no longer skips an answer: previously the earlier answer stayed as it was but could no longer be undone.
 - Showing the next answer right after rating a card works every time. Previously a quick key press could be undone while the rating was still being saved.
 - Focus is no longer lost when the item being used goes away: after moving a note to the trash or closing it on a phone, deleting a saved link or a card, removing a tag, or choosing "Add another" in the card dialog.
+- Signing out while offline ends the session. Previously the browser stayed signed in on the server, so opening Nook there once it was back online went straight into the account without a password, and "Sign out of all devices" never reached the other devices. Now the sign-in page stays, and the sign-out is sent as soon as the connection is back.
 - Tags can be edited with the keyboard and on touch screens: choose a tag in the sidebar, then the button next to the "Tags" heading. Previously this needed a double-click or right-click.
 - The theme and tag colour choices work with the arrow keys, the command palette scrolls to the item chosen with the arrow keys, and the list of keyboard shortcuts can be scrolled from the keyboard in every browser.
 - Messages with an Undo button stay while you point at them or focus the button.
