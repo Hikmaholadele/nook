@@ -32,6 +32,31 @@ export function siblingsOf<T extends Shape>(notebooks: T[], parentId: string | n
   return notebooks.filter((n) => n.parentId === parentId).sort(bySidebarOrder);
 }
 
+/**
+ * The notebooks as a tree in which every one can be reached from the top.
+ * Devices that change the tree at the same time can leave a notebook inside
+ * one that has been deleted, or two inside each other. Such a notebook counts
+ * as top level; of a ring, the one with the lowest id, so every device agrees.
+ */
+export function asTree<T extends Shape>(notebooks: T[]): T[] {
+  const byId = new Map(notebooks.map((n) => [n.id, n]));
+  const detached = (n: T): boolean => {
+    const seen = new Set([n.id]);
+    let lowest = true;
+    for (let id = n.parentId; id !== null; ) {
+      if (id === n.id) return lowest;
+      const above = byId.get(id);
+      if (!above) return id === n.parentId;
+      if (seen.has(id)) return false; // below a ring, not part of it
+      seen.add(id);
+      lowest &&= n.id < id;
+      id = above.parentId;
+    }
+    return false;
+  };
+  return notebooks.map((n) => (detached(n) ? { ...n, parentId: null } : n));
+}
+
 /** Whether `ancestorId` is `id` or contains it, following parents. */
 function isWithin(id: string, ancestorId: string, byId: Map<string, Shape>): boolean {
   const seen = new Set<string>();

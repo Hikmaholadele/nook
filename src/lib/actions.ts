@@ -19,7 +19,7 @@ import {
 } from "./model";
 import { mergeNote } from "./sync/note-merge";
 import { eraseHistory, keepVersion } from "./note-versions";
-import { planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
+import { asTree, planKeyMove, planNotebookMove, type DropPosition, type KeyMove, type NotebookChange } from "./notebook-move";
 import { startOfTomorrow } from "./srs/queue";
 import { DEFAULT_CONFIG, initialSrsState, schedule, type SchedulerConfig } from "./srs/scheduler";
 
@@ -70,8 +70,11 @@ export async function saveNoteText(
   });
 }
 
+/** Notebooks that are not deleted, as the tree the sidebar shows. */
+const notebookTree = async (db: NookDB) => asTree(await live(db, "notebooks"));
+
 export async function createNotebook(db: NookDB, name: string, parentId: string | null = null): Promise<Notebook> {
-  const siblings = (await live(db, "notebooks")).filter((n) => n.parentId === parentId);
+  const siblings = (await notebookTree(db)).filter((n) => n.parentId === parentId);
   const [notebook] = await save(db, "notebooks", {
     ...syncFields(),
     name: name.trim() || "Untitled notebook",
@@ -130,25 +133,27 @@ export async function moveNotebook(
   targetId: string | null,
   position: DropPosition,
 ): Promise<NotebookChange[]> {
-  return placeNotebooks(db, planNotebookMove(await live(db, "notebooks"), id, targetId, position));
+  return placeNotebooks(db, planNotebookMove(await notebookTree(db), id, targetId, position));
 }
 
 /** Keyboard version of `moveNotebook`. */
 export async function moveNotebookByKey(db: NookDB, id: string, move: KeyMove): Promise<NotebookChange[]> {
-  return placeNotebooks(db, planKeyMove(await live(db, "notebooks"), id, move));
+  return placeNotebooks(db, planKeyMove(await notebookTree(db), id, move));
 }
 
 /**
  * Deletes a notebook and its sub-notebooks. Their notes are kept and moved
- * to "Unfiled" so nothing written is lost by tidying up folders.
+ * to "Unfiled" so nothing written is lost by tidying up folders. In one
+ * transaction, so an edit saved meanwhile is not overwritten with older text.
  */
 export async function deleteNotebook(db: NookDB, id: string): Promise<number> {
-  const notebooks = await live(db, "notebooks");
-  const ids = descendantIds(id, notebooks);
-  const notes = (await live(db, "notes")).filter((n) => n.notebookId && ids.has(n.notebookId));
-  if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, notebookId: null })));
-  await remove(db, "notebooks", [...ids]);
-  return notes.length;
+  return db.transaction("rw", db.notebooks, db.notes, db.outbox, async () => {
+    const ids = descendantIds(id, await notebookTree(db));
+    const notes = (await live(db, "notes")).filter((n) => n.notebookId && ids.has(n.notebookId));
+    if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, notebookId: null })));
+    await remove(db, "notebooks", [...ids]);
+    return notes.length;
+  });
 }
 
 export async function ensureTag(db: NookDB, name: string, color = "slate"): Promise<Tag> {
@@ -192,10 +197,14 @@ export async function deleteNote(db: NookDB, noteId: string): Promise<void> {
  * Their earlier versions, and images that only those notes used, go too.
  */
 export async function emptyTrash(db: NookDB): Promise<number> {
-  const trashed = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
-  const links = await db.noteTags.where("noteId").anyOf(trashed.map((n) => n.id)).primaryKeys();
-  await remove(db, "noteTags", links);
-  if (trashed.length) await save(db, "notes", trashed.map((n) => ({ ...n, title: "", content: "" })));
+  // In one transaction, so a note restored meanwhile is not emptied.
+  const trashed = await db.transaction("rw", db.notes, db.noteTags, db.outbox, async () => {
+    const notes = (await db.notes.toArray()).filter((n) => n.deletedAt !== null && (n.title || n.content));
+    const links = await db.noteTags.where("noteId").anyOf(notes.map((n) => n.id)).primaryKeys();
+    await remove(db, "noteTags", links);
+    if (notes.length) await save(db, "notes", notes.map((n) => ({ ...n, title: "", content: "" })));
+    return notes;
+  });
   // Every emptied note, not just these: a version may have synced in from another device since.
   const emptied = (await db.notes.toArray()).filter(isPurged);
   const erased = await eraseHistory(db, emptied.map((n) => n.id));

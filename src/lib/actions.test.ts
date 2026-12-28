@@ -5,9 +5,11 @@ import {
   createDeck,
   createNote,
   createNotebook,
+  deleteNote,
   deleteNotebook,
   deleteTag,
   descendantIds,
+  emptyTrash,
   ensureTag,
   generateCardsFromNote,
   isSafeUrl,
@@ -15,7 +17,9 @@ import {
   moveNotebookByKey,
   placeNotebooks,
   normaliseUrl,
+  restoreNote,
   saveBookmark,
+  saveNoteText,
   setNoteTags,
   skipCard,
   undoAnswer,
@@ -26,6 +30,10 @@ import { live, remove, update } from "./local/repo";
 import { schedulerConfigFor } from "./srs/deck-options";
 
 const fresh = () => new NookDB(`actions-${Math.random()}`);
+/** Lets work that is under way get a little further. */
+const turns = async (n: number) => {
+  for (let i = 0; i < n; i++) await new Promise((resolve) => setImmediate(resolve));
+};
 
 describe("moving notebooks and notes", () => {
   it("reorders and nests notebooks, refusing cycles", async () => {
@@ -81,6 +89,43 @@ describe("notebooks", () => {
     const [note] = await live(db, "notes");
     expect(note.notebookId).toBeNull();
   });
+
+  it("keeps an edit saved while the note's notebook is being deleted", async () => {
+    for (let delay = 0; delay < 12; delay++) {
+      const db = fresh();
+      const work = await createNotebook(db, "Work");
+      const note = await createNote(db, { title: "Plan", content: "old", notebookId: work.id });
+      const deleting = deleteNotebook(db, work.id);
+      await turns(delay);
+      await saveNoteText(db, note.id, { title: "Plan", content: "old" }, { title: "Plan", content: "new" });
+      await deleting;
+      expect(await db.notes.get(note.id)).toMatchObject({ content: "new", notebookId: null });
+    }
+  });
+
+  it("deletes only what the sidebar shows inside, when two devices put notebooks inside each other", async () => {
+    const db = fresh();
+    const one = await createNotebook(db, "One");
+    const two = await createNotebook(db, "Two", one.id);
+    await placeNotebooks(db, [{ id: one.id, parentId: two.id, sortOrder: 1 }]);
+    const [top, inside] = one.id < two.id ? [one, two] : [two, one];
+    await deleteNotebook(db, inside.id);
+    expect((await live(db, "notebooks")).map((n) => n.id)).toEqual([top.id]);
+  });
+});
+
+it("does not empty a note that is restored while the trash is being emptied", async () => {
+  for (let delay = 0; delay < 12; delay++) {
+    const db = fresh();
+    const note = await createNote(db, { title: "Keep", content: "me" });
+    await deleteNote(db, note.id);
+    const emptying = emptyTrash(db);
+    await turns(delay);
+    await restoreNote(db, note.id);
+    await emptying;
+    // Whichever came first, the restore is never undone.
+    expect((await db.notes.get(note.id))?.deletedAt).toBeNull();
+  }
 });
 
 describe("tags", () => {

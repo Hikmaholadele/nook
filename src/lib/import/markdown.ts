@@ -5,6 +5,7 @@ import { addAttachments } from "../attachments/store";
 import type { NookDB } from "../local/db";
 import { live, save } from "../local/repo";
 import { noteTagId, syncFields, type Note, type NoteTag, type Notebook, type Tag } from "../model";
+import { asTree } from "../notebook-move";
 import {
   ImageIndex,
   MAX_SOURCE_IMAGE_BYTES,
@@ -426,9 +427,10 @@ export async function importNotes(
 
   const [notebooks, existingNotes, tags] = await Promise.all([live(db, "notebooks"), live(db, "notes"), live(db, "tags")]);
 
-  const byKey = new Map(notebooks.map((n) => [notebookKey(n.parentId, n.name), n.id]));
+  const tree = asTree(notebooks);
+  const byKey = new Map(tree.map((n) => [notebookKey(n.parentId, n.name), n.id]));
   const maxOrder = new Map<string | null, number>();
-  for (const n of notebooks) maxOrder.set(n.parentId, Math.max(maxOrder.get(n.parentId) ?? 0, n.sortOrder));
+  for (const n of tree) maxOrder.set(n.parentId, Math.max(maxOrder.get(n.parentId) ?? 0, n.sortOrder));
   const newNotebooks: Notebook[] = [];
 
   const notebookFor = (folders: string[]): string | null => {

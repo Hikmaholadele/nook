@@ -58,6 +58,8 @@ Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel appl
 - The theme and tag colour choices work with the arrow keys, the command palette scrolls to the item chosen with the arrow keys, and the list of keyboard shortcuts can be scrolled from the keyboard in every browser.
 - Messages with an Undo button stay while you point at them or focus the button.
 - Screen readers hear which screen, notebook, tag and note is current, which notes are pinned, how many search results there are as you type, and which saved link or card a button belongs to.
+- A notebook no longer disappears from the sidebar when the one it is in is deleted on another device, or when two devices move notebooks into each other. It moves to the top level.
+- An edit saved at the moment its notebook is deleted, and a note restored while the trash is being emptied, are no longer lost.
 - Better contrast for placeholder text, highlighted search matches and, in the dark theme, error messages and delete buttons.
 - Opening a second card from search or the command palette opens that card. Previously only the first one opened until the app was reloaded. The same went for opening the same saved link twice, "Save a link" in the command palette, and searching for something else from the command palette.
 - When the card you just answered is the only one left and comes straight back, its answer is hidden again. Previously it was already showing.
