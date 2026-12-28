@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, PartyPopper, Pause, SkipForward, Undo2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
@@ -184,7 +184,9 @@ function ReviewSession() {
     });
   }, [history, busy, saving, db]);
 
-  useEffect(() => {
+  // Together with the card on screen: in an ordinary effect, a key pressed just
+  // as the next card appears would still be meant for the one before, and lost.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (ignoreForPageShortcuts(e.target)) return;
       const action = reviewShortcut(e, revealed);
