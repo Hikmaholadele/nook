@@ -8,9 +8,10 @@ import { useApp } from "@/components/app-provider";
 import { Markdown } from "@/components/markdown";
 import { RetentionHistory } from "@/components/study/deck-retention";
 import { useStudyData } from "@/components/study/use-study-data";
+import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, EmptyState, IconButton, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, Modal, Spinner, Textarea, cn } from "@/components/ui";
 import { useNow } from "@/components/use-now";
 import { useMacKeys } from "@/components/shortcut-sheet";
 import { matchesShortcut, shortcutLabel } from "@/lib/shortcuts";
@@ -92,6 +93,11 @@ function DeckView() {
     if (cardParam && deckId) router.replace(`/app/study/deck?id=${deckId}`);
   }
 
+  async function deleteCard(c: CardRecord) {
+    await remove(db, "cards", [c.id]);
+    notify("Card deleted.", { action: { label: "Undo", run: () => void update(db, "cards", c.id, { deletedAt: null }) } });
+  }
+
   function dueLabel(c: CardRecord) {
     if (c.suspended) return "Suspended";
     if (c.state === "new" && c.due < startOfTomorrow(now)) return "New"; // later: skipped
@@ -140,33 +146,42 @@ function DeckView() {
           {!query && "Add cards here, or create them from a note with “Make flashcards”."}
         </EmptyState>
       ) : (
-        <ul ref={list} {...listProps} className="mt-4 divide-y divide-border rounded-xl border border-border bg-surface">
+        <ul ref={list} {...listProps} className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
           {deckCards.map((c) => (
-            <li key={c.id} className="flex items-start gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <button type="button" className="block w-full text-left" onClick={() => setEditing(c)}>
-                  <p className="truncate text-sm font-medium">{stripMarkdown(c.front)}</p>
-                  <p className="truncate text-sm text-muted">{stripMarkdown(c.back)}</p>
-                </button>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <Badge>{dueLabel(c)}</Badge>
-                  {c.state === "review" && <Badge>{c.interval}d interval</Badge>}
-                  {c.noteId && (
-                    <Link
-                      href={`/app/notes?id=${c.noteId}`}
-                      className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
-                    >
-                      <FileText size={12} /> From note
-                    </Link>
-                  )}
-                </div>
-              </div>
-              <IconButton
-                label={`${c.suspended ? "Resume" : "Suspend"} card: ${stripMarkdown(c.front)}`}
-                onClick={() => void update(db, "cards", c.id, { suspended: !c.suspended })}
+            <li key={c.id}>
+              <SwipeToDelete
+                label={`Delete card: ${stripMarkdown(c.front)}`}
+                onDelete={() => void deleteCard(c)}
+                className="flex items-start gap-3 bg-surface px-4 py-3"
               >
-                {c.suspended ? <Play size={15} /> : <Pause size={15} />}
-              </IconButton>
+                <div className="min-w-0 flex-1">
+                  <button type="button" className="block w-full text-left" onClick={() => setEditing(c)}>
+                    <p className="truncate text-sm font-medium">{stripMarkdown(c.front)}</p>
+                    <p className="truncate text-sm text-muted">{stripMarkdown(c.back)}</p>
+                  </button>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <Badge>{dueLabel(c)}</Badge>
+                    {c.state === "review" && <Badge>{c.interval}d interval</Badge>}
+                    {c.noteId && (
+                      <Link
+                        href={`/app/notes?id=${c.noteId}`}
+                        className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent"
+                      >
+                        <FileText size={12} /> From note
+                      </Link>
+                    )}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${c.suspended ? "Resume" : "Suspend"} card: ${stripMarkdown(c.front)}`}
+                  onClick={() => void update(db, "cards", c.id, { suspended: !c.suspended })}
+                >
+                  {c.suspended ? <Play size={15} /> : <Pause size={15} />}
+                  {c.suspended ? "Resume" : "Suspend"}
+                </Button>
+              </SwipeToDelete>
             </li>
           ))}
         </ul>
@@ -192,8 +207,7 @@ function DeckView() {
           closeCard();
         }}
         onDelete={async (c) => {
-          await remove(db, "cards", [c.id]);
-          notify("Card deleted.");
+          await deleteCard(c);
           closeCard();
         }}
       />

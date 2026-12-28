@@ -13,6 +13,7 @@ import {
   Code,
   Columns2,
   Download,
+  Ellipsis,
   Eye,
   Heading2,
   History,
@@ -97,6 +98,7 @@ export function NoteEditor({
   );
   const [cardsOpen, setCardsOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const dirty = useRef(false);
   const mounted = useRef(false);
@@ -174,6 +176,18 @@ export function NoteEditor({
       lastSaved.current = { title: stored.title, content: stored.content };
       if (mounted.current) adopt(lastSaved.current);
     }
+  }
+
+  /** The Save button. Typing is saved by itself too; this confirms it, and on a small screen goes back to the list. */
+  async function saveAndClose() {
+    try {
+      await saveNow();
+    } catch {
+      notify("The note could not be saved on this device.", { tone: "error" });
+      return;
+    }
+    notify("Note saved.", { tone: "success" });
+    if (!window.matchMedia("(min-width: 64rem)").matches) onBack(); // as in `lg:`, where the list is always there
   }
 
   function scheduleSave(next: NoteText) {
@@ -383,6 +397,38 @@ export function NoteEditor({
     URL.revokeObjectURL(a.href);
   }
 
+  const actions = [
+    { label: "Make flashcards", icon: Brain, run: () => setCardsOpen(true) },
+    {
+      label: note.pinned ? "Unpin" : "Pin",
+      icon: note.pinned ? PinOff : Pin,
+      run: () => void update(db, "notes", note.id, { pinned: !note.pinned }),
+    },
+    {
+      label: note.archived ? "Unarchive" : "Archive",
+      icon: note.archived ? ArchiveRestore : Archive,
+      run: () => {
+        void update(db, "notes", note.id, { archived: !note.archived });
+        notify(note.archived ? "Moved out of the archive." : "Archived.");
+      },
+    },
+    { label: "Download as Markdown", icon: Download, run: () => void exportMarkdown() },
+    ...(inTrash
+      ? []
+      : [
+          { label: "Version history", icon: History, run: () => setHistoryOpen(true) },
+          {
+            label: "Move to trash",
+            icon: Trash2,
+            run: async () => {
+              await deleteNote(db, note.id);
+              notify("Moved to trash.", { action: { label: "Undo", run: () => void restoreNote(db, note.id) } });
+              onBack();
+            },
+          },
+        ]),
+  ];
+
   function runTool(id: ToolId) {
     switch (id) {
       case "bold": return wrap("**");
@@ -449,43 +495,24 @@ export function NoteEditor({
               </button>
             ))}
           </div>
-          <IconButton label={mode === "preview" ? "Edit" : "Preview"} className="sm:hidden" onClick={() => setModePersist(mode === "preview" ? "write" : "preview")}>
-            {mode === "preview" ? <PenLine size={16} /> : <Eye size={16} />}
-          </IconButton>
-          <IconButton label="Make flashcards" onClick={() => setCardsOpen(true)}>
-            <Brain size={16} />
-          </IconButton>
-          <IconButton label={note.pinned ? "Unpin" : "Pin"} onClick={() => void update(db, "notes", note.id, { pinned: !note.pinned })}>
-            {note.pinned ? <PinOff size={16} /> : <Pin size={16} />}
-          </IconButton>
-          <IconButton
-            label={note.archived ? "Unarchive" : "Archive"}
-            onClick={() => {
-              void update(db, "notes", note.id, { archived: !note.archived });
-              notify(note.archived ? "Moved out of the archive." : "Archived.");
-            }}
-          >
-            {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-          </IconButton>
-          <IconButton label="Download as Markdown" onClick={() => void exportMarkdown()}>
-            <Download size={16} />
-          </IconButton>
+          <Button variant="ghost" size="sm" className="sm:hidden" onClick={() => setModePersist(mode === "preview" ? "write" : "preview")}>
+            {mode === "preview" ? "Edit" : "Preview"}
+          </Button>
+          {/* Icons with tooltips where there is a mouse and room; a menu with names on a phone. */}
+          <div className="hidden items-center gap-0.5 md:flex">
+            {actions.map(({ label, icon: Icon, run }) => (
+              <IconButton key={label} label={label} onClick={run}>
+                <Icon size={16} />
+              </IconButton>
+            ))}
+          </div>
+          <Button variant="ghost" size="sm" aria-label="More actions" className="md:hidden" onClick={() => setMenuOpen(true)}>
+            <Ellipsis size={16} /> More
+          </Button>
           {!inTrash && (
-            <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
-              <History size={16} />
-            </IconButton>
-          )}
-          {!inTrash && (
-            <IconButton
-              label="Move to trash"
-              onClick={async () => {
-                await deleteNote(db, note.id);
-                notify("Moved to trash.", { action: { label: "Undo", run: () => void restoreNote(db, note.id) } });
-                onBack();
-              }}
-            >
-              <Trash2 size={16} />
-            </IconButton>
+            <Button variant="primary" size="sm" className="ml-1" onClick={() => void saveAndClose()}>
+              Save
+            </Button>
           )}
         </div>
       </div>
@@ -608,6 +635,25 @@ export function NoteEditor({
         <span className="ml-auto">Edited {relativeTime(note.updatedAt)}</span>
       </div>
 
+      {/* Before the dialogs it opens, so that it has given focus back by then. */}
+      <Modal open={menuOpen} onClose={() => setMenuOpen(false)} title="Note actions">
+        <ul className="-mx-2">
+          {actions.map(({ label, icon: Icon, run }) => (
+            <li key={label}>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void run();
+                }}
+                className="flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-sm hover:bg-surface-2"
+              >
+                <Icon size={18} className="shrink-0 text-muted" /> {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
       <VersionHistory
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

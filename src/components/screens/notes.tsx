@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, memo, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Check, FileText, Filter, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
+import { ArrowUpDown, Check, FileText, Folder, ListChecks, Pin, Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { BulkBar } from "@/components/notes/bulk-bar";
 import { startDrag } from "@/components/notes/drag";
@@ -11,10 +11,11 @@ import { NotesSidebar, type NotesFilter } from "@/components/notes/notes-sidebar
 import { useNotesData } from "@/components/notes/use-notes-data";
 import { useSelection } from "@/components/notes/use-selection";
 import { useMacKeys } from "@/components/shortcut-sheet";
+import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { useListFocus } from "@/components/use-list-focus";
 import { useToast } from "@/components/toast";
-import { Button, EmptyState, IconButton, Modal, Spinner, TagDot, cn } from "@/components/ui";
-import { createNote, descendantIds, emptyTrash, isPurged, setNoteTags } from "@/lib/actions";
+import { Button, EmptyState, Modal, Spinner, TagDot, cn } from "@/components/ui";
+import { createNote, descendantIds, deleteNote, emptyTrash, isPurged, restoreNote, setNoteTags } from "@/lib/actions";
 import type { Note } from "@/lib/model";
 import { NOTE_SORTS, sortNotes, type NoteSort } from "@/lib/note-sort";
 import { shortcutLabel } from "@/lib/shortcuts";
@@ -42,11 +43,15 @@ const Excerpt = memo(function Excerpt({ content }: { content: string }) {
   return <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{excerpt(content, 140) || "No content"}</p>;
 });
 
+/** The buttons above the list: an icon with its name, because icons alone were hard to tell apart. */
+const LIST_BUTTON = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors";
+
 /** Looks like the other list buttons; the menu is the browser's own, so it suits phones and the keyboard. */
 function SortPicker({ value, onChange }: { value: NoteSort; onChange: (sort: NoteSort) => void }) {
   return (
-    <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent hover:bg-surface-2 hover:text-fg">
-      <ArrowUpDown size={16} aria-hidden />
+    <span className={cn(LIST_BUTTON, "relative text-muted has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent hover:bg-surface-2 hover:text-fg")}>
+      <ArrowUpDown size={15} aria-hidden />
+      <span aria-hidden>Sort</span>
       <select
         aria-label="Sort notes by"
         title={`Sorted by ${NOTE_SORTS[value].toLowerCase()}`}
@@ -72,7 +77,7 @@ function NotesWorkspace() {
   const notify = useToast();
   const mac = useMacKeys();
   const data = useNotesData();
-  const filter = readFilter(params);
+  const filter = useMemo(() => readFilter(params), [params]);
   const selectedId = params.get("id");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const creating = useRef(false);
@@ -160,6 +165,12 @@ function NotesWorkspace() {
     (target ?? selectButton.current)?.focus();
   }, [selectedId, list]);
 
+  async function trashNote(id: string) {
+    if (id === selectedId) navigate({ id: null });
+    await deleteNote(db, id);
+    notify("Moved to trash.", { action: { label: "Undo", run: () => void restoreNote(db, id) } });
+  }
+
   function stopSelecting() {
     selection.stop();
     // The control just used is about to go away; keep keyboard users in the list.
@@ -197,31 +208,9 @@ function NotesWorkspace() {
         aria-label="Notes"
         onKeyDown={(e) => selection.keyDown(e, stopSelecting)}
       >
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <IconButton label="Notebooks and tags" className="xl:hidden" onClick={() => setFiltersOpen(true)}>
-            <Filter size={17} />
-          </IconButton>
-          <h1 className="min-w-0 flex-1 truncate font-semibold">{heading}</h1>
-          <span className="text-xs text-muted">{visible.length}</span>
-          <SortPicker value={sort} onChange={(noteSort) => updateSettings({ noteSort })} />
-          <button
-            ref={selectButton}
-            type="button"
-            aria-label="Select notes"
-            aria-pressed={selection.active}
-            aria-disabled={visible.length === 0 && !selection.active}
-            title={selection.active ? "Stop selecting" : "Select notes"}
-            onClick={() => {
-              if (selection.active) selection.stop();
-              else if (visible.length > 0) selection.start();
-            }}
-            className={cn(
-              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
-              selection.active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg aria-disabled:opacity-40",
-            )}
-          >
-            <ListChecks size={17} />
-          </button>
+        <div className="flex items-center gap-2 px-4 pt-3">
+          <h1 className="min-w-0 truncate font-semibold">{heading}</h1>
+          <span className="flex-1 text-xs text-muted">{visible.length}</span>
           {filter.view === "trash" ? (
             visible.length > 0 && (
               <Button
@@ -237,10 +226,39 @@ function NotesWorkspace() {
               </Button>
             )
           ) : (
-            <IconButton label="New note" onClick={() => void newNote()} className="text-accent">
-              <Plus size={18} />
-            </IconButton>
+            <Button size="sm" variant="primary" onClick={() => void newNote()}>
+              <Plus size={15} /> New note
+            </Button>
           )}
+        </div>
+        <div className="flex items-center gap-1 border-b border-border px-2 py-2">
+          <button
+            type="button"
+            aria-label="Notebooks and tags"
+            onClick={() => setFiltersOpen(true)}
+            className={cn(LIST_BUTTON, "text-muted hover:bg-surface-2 hover:text-fg xl:hidden")}
+          >
+            <Folder size={15} /> Notebooks
+          </button>
+          <SortPicker value={sort} onChange={(noteSort) => updateSettings({ noteSort })} />
+          <button
+            ref={selectButton}
+            type="button"
+            aria-label="Select notes"
+            aria-pressed={selection.active}
+            aria-disabled={visible.length === 0 && !selection.active}
+            title={selection.active ? "Stop selecting" : "Select notes"}
+            onClick={() => {
+              if (selection.active) selection.stop();
+              else if (visible.length > 0) selection.start();
+            }}
+            className={cn(
+              LIST_BUTTON,
+              selection.active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg aria-disabled:opacity-40",
+            )}
+          >
+            <ListChecks size={15} /> Select
+          </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!data.loaded ? (
@@ -268,63 +286,70 @@ function NotesWorkspace() {
                 const isPicked = selection.has(n.id);
                 return (
                   <li key={n.id}>
-                    <button
-                      type="button"
-                      data-note-id={n.id}
-                      aria-current={!selection.active && n.id === selectedId ? "true" : undefined}
-                      draggable={filter.view !== "trash"}
-                      onDragStart={(e) => startDrag(e, "note", ...(isPicked ? picked.map((p) => p.id) : [n.id]))}
-                      onClick={(e) => {
-                        if (!selection.click(e, n.id, selectedId)) navigate({ id: n.id });
-                      }}
-                      {...(selection.active && {
-                        role: "checkbox",
-                        "aria-checked": isPicked,
-                        "aria-label": displayTitle(n.title, n.content),
-                      })}
-                      className={cn(
-                        "relative block w-full py-3 pr-4 text-left transition-colors",
-                        selection.active ? "select-none pl-11" : "pl-4",
-                        (selection.active ? isPicked : n.id === selectedId) ? "bg-accent-soft" : "hover:bg-surface-2",
-                      )}
+                    <SwipeToDelete
+                      label={`Delete ${displayTitle(n.title, n.content)}`}
+                      disabled={selection.active || filter.view === "trash"}
+                      onDelete={() => void trashNote(n.id)}
+                      className="bg-bg"
                     >
-                      {selection.active && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute left-4 top-3.5 flex h-4 w-4 items-center justify-center rounded border",
-                            isPicked ? "border-accent bg-accent text-accent-fg" : "border-muted",
-                          )}
-                        >
-                          {isPicked && <Check size={12} strokeWidth={3} />}
-                        </span>
-                      )}
-                      <div className="flex items-center gap-1.5">
-                        {n.pinned && (
-                          <>
-                            <Pin size={12} className="shrink-0 text-accent" />
-                            <span className="sr-only">Pinned: </span>
-                          </>
-                        )}
-                        <p className="truncate text-sm font-medium">{displayTitle(n.title, n.content)}</p>
-                      </div>
-                      <Excerpt content={n.content} />
-                      <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
-                        <span>{sort === "created" ? `Created ${relativeTime(n.createdAt)}` : relativeTime(n.updatedAt)}</span>
-                        {n.notebookId && data.notebookById.get(n.notebookId) && !filter.notebookId && (
-                          <span className="truncate">· {data.notebookById.get(n.notebookId)!.name}</span>
-                        )}
-                        {tagIds.slice(0, 3).map((id) => {
-                          const t = data.tagById.get(id);
-                          return t ? (
-                            <span key={id} className="inline-flex items-center gap-1">
-                              <TagDot color={t.color} />
-                              {t.name}
-                            </span>
-                          ) : null;
+                      <button
+                        type="button"
+                        data-note-id={n.id}
+                        aria-current={!selection.active && n.id === selectedId ? "true" : undefined}
+                        draggable={filter.view !== "trash"}
+                        onDragStart={(e) => startDrag(e, "note", ...(isPicked ? picked.map((p) => p.id) : [n.id]))}
+                        onClick={(e) => {
+                          if (!selection.click(e, n.id, selectedId)) navigate({ id: n.id });
+                        }}
+                        {...(selection.active && {
+                          role: "checkbox",
+                          "aria-checked": isPicked,
+                          "aria-label": displayTitle(n.title, n.content),
                         })}
-                      </div>
-                    </button>
+                        className={cn(
+                          "relative block w-full py-3 pr-4 text-left transition-colors",
+                          selection.active ? "select-none pl-11" : "pl-4",
+                          (selection.active ? isPicked : n.id === selectedId) ? "bg-accent-soft" : "hover:bg-surface-2",
+                        )}
+                      >
+                        {selection.active && (
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "absolute left-4 top-3.5 flex h-4 w-4 items-center justify-center rounded border",
+                              isPicked ? "border-accent bg-accent text-accent-fg" : "border-muted",
+                            )}
+                          >
+                            {isPicked && <Check size={12} strokeWidth={3} />}
+                          </span>
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          {n.pinned && (
+                            <>
+                              <Pin size={12} className="shrink-0 text-accent" />
+                              <span className="sr-only">Pinned: </span>
+                            </>
+                          )}
+                          <p className="truncate text-sm font-medium">{displayTitle(n.title, n.content)}</p>
+                        </div>
+                        <Excerpt content={n.content} />
+                        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
+                          <span>{sort === "created" ? `Created ${relativeTime(n.createdAt)}` : relativeTime(n.updatedAt)}</span>
+                          {n.notebookId && data.notebookById.get(n.notebookId) && !filter.notebookId && (
+                            <span className="truncate">· {data.notebookById.get(n.notebookId)!.name}</span>
+                          )}
+                          {tagIds.slice(0, 3).map((id) => {
+                            const t = data.tagById.get(id);
+                            return t ? (
+                              <span key={id} className="inline-flex items-center gap-1">
+                                <TagDot color={t.color} />
+                                {t.name}
+                              </span>
+                            ) : null;
+                          })}
+                        </div>
+                      </button>
+                    </SwipeToDelete>
                   </li>
                 );
               })}
