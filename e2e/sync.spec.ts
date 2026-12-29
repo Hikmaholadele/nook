@@ -84,3 +84,41 @@ test("a notebook made inside one that another device deletes is still there", as
   await expect(sidebar.getByRole("button", { name: "Edit Biology" })).toBeAttached();
   await other.context.close();
 });
+
+test("a card added to a deck that another device deletes can still be found and deleted", async ({ page, context, account, browser }) => {
+  await page.goto("/app/study");
+  await page.getByRole("button", { name: "New deck" }).click();
+  await page.getByLabel("Deck name").fill("Capitals");
+  await page.getByRole("button", { name: "Create deck" }).click();
+  await syncNow(page);
+  await page.getByRole("link", { name: "Cards in Capitals" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Capitals" })).toBeVisible();
+
+  const other = await secondDevice(browser, account);
+  await other.page.goto("/app/study");
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Add card" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").nth(0).fill("Capital of Kenya");
+  await dialog.getByRole("textbox").nth(1).fill("Nairobi");
+  await dialog.getByRole("button", { name: "Add card", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Capital of Kenya" })).toBeVisible();
+
+  await other.page.getByRole("button", { name: "Delete Capitals" }).click();
+  await other.page.getByRole("dialog").getByRole("button", { name: "Delete deck" }).click();
+  await expect(other.page.getByRole("heading", { name: "No decks yet" })).toBeVisible();
+  await syncNow(other.page);
+  await context.setOffline(false);
+  await synced(page);
+  await syncNow(other.page);
+
+  // The deck is back on both, with the card in it, until it is deleted once more.
+  await expect(page.getByRole("listitem").filter({ hasText: "Capital of Kenya" })).toBeVisible();
+  await expect(other.page.getByRole("link", { name: "Study 1 card" })).toBeVisible();
+  await expect(other.page.getByRole("link", { name: "Cards in Capitals" })).toBeVisible();
+  await other.page.getByRole("button", { name: "Delete Capitals" }).click();
+  await other.page.getByRole("dialog").getByRole("button", { name: "Delete deck" }).click();
+  await expect(other.page.getByRole("link", { name: "Study 1 card" })).toHaveCount(0);
+  await expect(other.page.getByRole("heading", { name: "No decks yet" })).toBeVisible();
+  await other.context.close();
+});

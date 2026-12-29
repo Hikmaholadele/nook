@@ -5,6 +5,7 @@ import {
   createDeck,
   createNote,
   createNotebook,
+  deleteDeck,
   deleteNote,
   deleteNotebook,
   deleteTag,
@@ -13,6 +14,7 @@ import {
   ensureTag,
   generateCardsFromNote,
   isSafeUrl,
+  listDecks,
   moveNotebook,
   moveNotebookByKey,
   placeNotebooks,
@@ -225,6 +227,31 @@ it("skips a card until tomorrow without changing its schedule, and undoes it", a
   expect(await db.reviewLogs.count()).toBe(0);
   await undoAnswer(db, card, null);
   expect((await db.cards.get(card.id))!.due).toBe(card.due);
+});
+
+describe("decks", () => {
+  it("are listed by name, without the deleted ones", async () => {
+    const db = fresh();
+    const [b, , old] = [await createDeck(db, "B"), await createDeck(db, "a"), await createDeck(db, "Old")];
+    await createCards(db, old.id, [{ front: "Q", back: "A" }]);
+    await deleteDeck(db, old.id);
+    expect((await listDecks(db)).map((d) => d.name)).toEqual(["a", "B"]);
+    await deleteDeck(db, b.id);
+    expect((await listDecks(db)).map((d) => d.name)).toEqual(["a"]);
+  });
+
+  it("never leave a card without a deck, whenever it is saved during the deletion", async () => {
+    for (let delay = 0; delay < 12; delay++) {
+      const db = fresh();
+      const deck = await createDeck(db, "Deck");
+      const deleting = deleteDeck(db, deck.id);
+      await turns(delay);
+      await createCards(db, deck.id, [{ front: "Q", back: "A" }]);
+      await deleting;
+      const decks = new Set((await listDecks(db)).map((d) => d.id));
+      expect((await live(db, "cards")).every((c) => decks.has(c.deckId))).toBe(true);
+    }
+  });
 });
 
 describe("bookmarks", () => {

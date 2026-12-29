@@ -227,10 +227,29 @@ export async function createDeck(db: NookDB, name: string, description = ""): Pr
   return deck;
 }
 
+/** Deletes a deck and its cards. In one transaction, so a card saved meanwhile is not left behind. */
 export async function deleteDeck(db: NookDB, deckId: string): Promise<void> {
-  const cards = await db.cards.where("deckId").equals(deckId).toArray();
-  await remove(db, "cards", cards.map((c) => c.id));
-  await remove(db, "decks", [deckId]);
+  await db.transaction("rw", db.decks, db.cards, db.outbox, async () => {
+    const cards = await db.cards.where("deckId").equals(deckId).toArray();
+    await remove(db, "cards", cards.map((c) => c.id));
+    await remove(db, "decks", [deckId]);
+  });
+}
+
+/**
+ * The decks to show, by name. One deleted on another device still counts while
+ * it has cards: cards added or studied here in the meantime are kept, and
+ * would otherwise come up for review with no deck to edit or delete them in.
+ */
+export async function listDecks(db: NookDB): Promise<Deck[]> {
+  const decks = await live(db, "decks");
+  const deleted = await db.decks.filter((d) => d.deletedAt !== null).toArray();
+  if (deleted.length > 0) {
+    const cards = await db.cards.where("deckId").anyOf(deleted.map((d) => d.id)).toArray();
+    const inUse = new Set(cards.filter((c) => c.deletedAt === null).map((c) => c.deckId));
+    decks.push(...deleted.filter((d) => inUse.has(d.id)));
+  }
+  return decks.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function createCards(

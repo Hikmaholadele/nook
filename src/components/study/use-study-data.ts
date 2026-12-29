@@ -1,6 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
+import { listDecks } from "@/lib/actions";
 import type { Card, Deck, ReviewLog } from "@/lib/model";
 import { useDb } from "../app-provider";
 
@@ -17,11 +18,10 @@ export function useStudyData(): StudyData {
   const db = useDb();
   const raw = useLiveQuery(async () => {
     const [decks, allCards, logs] = await Promise.all([
-      db.decks.filter((d) => d.deletedAt === null).toArray(),
+      listDecks(db),
       db.cards.toArray(),
       db.reviewLogs.filter((l) => l.deletedAt === null).toArray(),
     ]);
-    decks.sort((a, b) => a.name.localeCompare(b.name));
     return {
       decks,
       cards: allCards.filter((c) => c.deletedAt === null),
