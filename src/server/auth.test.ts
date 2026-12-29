@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST as login } from "@/app/api/auth/login/route";
 import { POST as register } from "@/app/api/auth/register/route";
@@ -106,6 +106,22 @@ describe("sign-in endpoint", () => {
     );
     expect(res.status).toBe(429);
   });
+
+  it("creates no account when the server cannot sign sessions", async () => {
+    const attempt = () =>
+      register(
+        jsonRequest("/api/auth/register", { email: "erin@example.com", name: "Erin", password: "hunter22!" }, { "x-forwarded-for": "192.0.2.4" }),
+      );
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_SECRET", "");
+    try {
+      await expect(attempt()).rejects.toThrow("AUTH_SECRET");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // Once that is fixed, the same address can still sign up.
+    expect((await attempt()).status).toBe(201);
+  }, 30_000);
 });
 
 describe("request parsing", () => {
