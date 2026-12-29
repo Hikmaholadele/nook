@@ -79,7 +79,7 @@ Sync runs at startup, 1.5 s after local edits, when the browser comes back onlin
 - Text is merged line by line (`src/lib/sync/text-merge.ts`). Neighbouring lines do not conflict, and lines both sides added at the same place are both kept. If both changed the same lines differently, the later text stays and the earlier one becomes a new note titled "… (conflict copy)" in the same notebook, without the original's tags.
 - A note deleted on one device and written in afterwards on another comes back. One emptied from the trash stays empty unless it was edited later.
 - The outbox also remembers which versions were sent, so a device whose reply got lost recognises its own edit when the server returns it.
-- The editor saves through `saveNoteText()`, which merges in the same way when the stored note changed since the editor last read it, so an open editor cannot write older text back.
+- The editor saves through `saveNoteText()`, which merges in the same way when the stored note changed since the editor last read it, so an open editor cannot write older text back. It saves shortly after typing pauses, and at once when the note is closed or the page is hidden or closing. A closing page can be gone before IndexedDB has written anything, so in that case the text also goes into local storage (`src/lib/drafts.ts`) with the text it started from, until it is saved. The next visit saves what is left there, with the same merge, before the app opens. Signing out removes it.
 
 Clients that send no `noteBases` (an app shell cached before this existed) get plain last write wins.
 

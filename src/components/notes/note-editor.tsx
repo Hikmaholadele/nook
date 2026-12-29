@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -42,6 +42,7 @@ import {
 import { IMAGE_TYPES, ImageError, prepareImage, type PreparedImage } from "@/lib/attachments/image";
 import { attachmentMarkdown } from "@/lib/attachments/refs";
 import { addAttachments, imagesFor } from "@/lib/attachments/store";
+import { dropDraft, keepDraft } from "@/lib/drafts";
 import { notesToMarkdownZip } from "@/lib/backup/backup";
 import { extractCards } from "@/lib/cards/extract";
 import { setTaskChecked } from "@/lib/markdown/tasks";
@@ -76,6 +77,7 @@ const TOOLBAR = [
 ] as const;
 type ToolId = (typeof TOOLBAR)[number]["id"];
 const SAVE_DELAY = 400;
+const SAVE_FAILED = "The note could not be saved on this device.";
 
 export function NoteEditor({
   note,
@@ -110,6 +112,10 @@ export function NoteEditor({
   const cursor = useRef<[number, number] | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The save being written, if any: the text it writes, and the text that was typed over. */
+  const saving = useRef<{ base: NoteText; text: NoteText; done: Promise<void> } | null>(null);
+  /** The last automatic save failed, and the person has been told. */
+  const saveFailed = useRef(false);
 
   /** Shows text that was changed outside this editor, keeping the cursor where it was. */
   const adopt = useCallback((text: NoteText) => {
@@ -148,14 +154,30 @@ export function NoteEditor({
     return () => {
       mounted.current = false;
       clearTimeout(timer.current);
-      if (dirty.current) void saveNoteText(db, id, lastSaved.current, lastPending.current);
+      if (!dirty.current) return;
+      saveNoteText(db, id, lastSaved.current, lastPending.current).then(
+        () => dropDraft(db, id),
+        () => notify(SAVE_FAILED, { tone: "error" }),
+      );
     };
-  }, [db, note.id]);
+  }, [db, note.id, notify]);
 
   /** Writes the latest text, merged with anything a sync changed since the last save. */
   async function saveNow() {
     clearTimeout(timer.current);
     if (!dirty.current) return;
+    // Asked again while it is being written, for example because the page is closing.
+    if (saving.current?.text === lastPending.current) return saving.current.done;
+    const current = { base: lastSaved.current, text: lastPending.current, done: writePending() };
+    saving.current = current;
+    try {
+      await current.done;
+    } finally {
+      if (saving.current === current) saving.current = null;
+    }
+  }
+
+  async function writePending() {
     const base = lastSaved.current;
     const next = lastPending.current;
     lastSaved.current = next;
@@ -172,18 +194,52 @@ export function NoteEditor({
     // Typed on while saving: the next save starts from `next` and merges again.
     if (lastPending.current !== next) return;
     dirty.current = false;
+    dropDraft(db, note.id);
     if (stored) {
       lastSaved.current = { title: stored.title, content: stored.content };
       if (mounted.current) adopt(lastSaved.current);
     }
   }
 
+  /** Saves without being asked. Says so once if that fails; the text stays in the editor and every later edit tries again. */
+  async function autosave() {
+    try {
+      await saveNow();
+      saveFailed.current = false;
+    } catch {
+      if (!saveFailed.current) notify(SAVE_FAILED, { tone: "error" });
+      saveFailed.current = true;
+    }
+  }
+
+  // Closing or reloading the page, or switching to another app on a phone, may
+  // be the last chance to save. The page can be gone before the database has
+  // written anything, so the text is also kept where the next visit finds it.
+  const onLeave = useEffectEvent(() => {
+    if (!dirty.current) return;
+    // While a save is under way, `lastSaved` is not stored yet; start from what is.
+    keepDraft(db, note.id, saving.current?.base ?? lastSaved.current, lastPending.current);
+    void autosave();
+  });
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") onLeave();
+    };
+    const onPageHide = () => onLeave();
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, []);
+
   /** The Save button. Typing is saved by itself too; this confirms it, and on a small screen goes back to the list. */
   async function saveAndClose() {
     try {
       await saveNow();
     } catch {
-      notify("The note could not be saved on this device.", { tone: "error" });
+      notify(SAVE_FAILED, { tone: "error" });
       return;
     }
     notify("Note saved.", { tone: "success" });
@@ -194,7 +250,7 @@ export function NoteEditor({
     dirty.current = true;
     lastPending.current = next;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void saveNow(), SAVE_DELAY);
+    timer.current = setTimeout(() => void autosave(), SAVE_DELAY);
   }
 
   const onTitle = (v: string) => {

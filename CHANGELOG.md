@@ -13,6 +13,7 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 ### Changed
 
 - Buttons that were only an icon now show their name: Notebooks, Sort, Select and New note above the notes list, the actions for selected notes, Suspend and Resume on cards, and sync and Settings at the top on phones. On a phone the note editor's actions are in a "More" menu with names.
+- Closing or reloading Nook, or switching to another app, saves the open note at once. Before, words typed in the last half second were lost. If a note cannot be saved while you type, for example because the device is full, Nook now says so.
 
 ## [1.0.0] - 2026-12-31
 
