@@ -14,6 +14,7 @@ import {
 } from "react";
 import { syncFiles } from "@/lib/attachments/transfer";
 import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
+import { dropAllDrafts, recoverDrafts } from "@/lib/drafts";
 import { signInHref } from "@/lib/links";
 import { NookDB, databaseName } from "@/lib/local/db";
 import { onLocalChange } from "@/lib/local/repo";
@@ -127,6 +128,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       const database = new NookDB(databaseName(resolved.id));
       await database.open();
+      await recoverDrafts(database);
       const last = (await database.meta.get("lastSyncedAt"))?.value as number | undefined;
       if (cancelled) return;
       setSettings(loadSettings());
@@ -222,6 +224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const name = db.name;
         db.close();
         await Dexie.delete(name);
+        dropAllDrafts(db);
       }
       await logout(opts?.everywhere);
       router.replace("/login");

@@ -23,6 +23,22 @@ test("a note is saved as you type and can be found by searching", async ({ page 
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Photosynthesis");
 });
 
+for (const leaving of ["reloading", "closing the tab"]) {
+  test(`the last words typed are kept when ${leaving} straight away`, async ({ page, context }) => {
+    await writeNote(page, "Ideas", "First thought.");
+    const url = page.url();
+    await page.getByRole("textbox", { name: "Note content" }).pressSequentially(" And one more.");
+    let next = page;
+    if (leaving === "reloading") await page.reload();
+    else {
+      await page.close({ runBeforeUnload: true });
+      next = await context.newPage();
+      await next.goto(url);
+    }
+    await expect(next.getByRole("textbox", { name: "Note content" })).toHaveValue("First thought. And one more.");
+  });
+}
+
 test("an earlier version of a note can be restored", async ({ page }) => {
   const draft = Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1} of the draft.`).join("\n");
   await writeNote(page, "Essay", draft);

@@ -14,7 +14,9 @@ declare global {
 }
 
 const db = new NookDB(`note-editor-${Math.random()}`);
+const notify = vi.fn();
 vi.mock("../app-provider", () => ({ useDb: () => db }));
+vi.mock("../toast", () => ({ useToast: () => notify }));
 
 const data = { notes: [], notebooks: [], tags: [], tagsByNote: new Map(), tagById: new Map() } as unknown as NotesData;
 
@@ -32,6 +34,8 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close ??= () => {};
 });
 beforeEach(() => {
+  notify.mockClear();
+  localStorage.clear();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -102,6 +106,42 @@ it("saves words typed while an autosave was running, when the note is closed rig
   await settle(async () => expect((await db.notes.get(id))?.content).toBe("draft one"));
   act(() => root.render(null));
   await settle(async () => expect((await db.notes.get(id))?.content).toBe("draft one two"));
+});
+
+it("saves at once when the page is hidden or about to close", async () => {
+  const id = await open("draft");
+  type("draft, hidden");
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  // The page may stop at any moment, so writing has to have begun by now, not after the usual delay.
+  expect(localStorage).toHaveLength(1);
+  await vi.waitFor(async () => expect((await db.notes.get(id))?.content).toBe("draft, hidden"), { timeout: 300, interval: 10 });
+  visibility.mockRestore();
+
+  type("draft, closing");
+  act(() => void window.dispatchEvent(new Event("pagehide")));
+  await vi.waitFor(async () => expect((await db.notes.get(id))?.content).toBe("draft, closing"), { timeout: 300, interval: 10 });
+  await settle(() => expect(localStorage).toHaveLength(0)); // no longer needed
+});
+
+it("says once that typing could not be saved, keeps the text and tries again", async () => {
+  const id = await open("draft");
+  const full = vi.spyOn(db.notes, "get").mockRejectedValue(new Error("QuotaExceededError"));
+  type("draft one");
+  // Asked twice while the same save is under way: that must not count as saved.
+  act(() => void window.dispatchEvent(new Event("pagehide")));
+  act(() => void window.dispatchEvent(new Event("pagehide")));
+  await settle(() => expect(notify).toHaveBeenCalledWith("The note could not be saved on this device.", { tone: "error" }));
+  type("draft one two");
+  await act(async () => void (await new Promise((r) => setTimeout(r, 500))));
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(area().value).toBe("draft one two");
+  expect(localStorage).toHaveLength(1); // for the next visit, if this one ends here
+
+  full.mockRestore();
+  type("draft one two three");
+  await settle(async () => expect((await db.notes.get(id))?.content).toBe("draft one two three"));
+  await settle(() => expect(localStorage).toHaveLength(0));
 });
 
 it("restores an earlier version, saving what was still being typed first", async () => {
