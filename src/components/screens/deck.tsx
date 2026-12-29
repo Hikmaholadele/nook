@@ -218,7 +218,7 @@ function DeckView() {
             deck={deck}
             defaults={settings.limits}
             onSave={async (name, description, options) => {
-              await update(db, "decks", deck.id, { name: name.trim() || deck.name, description, ...options });
+              await update(db, "decks", deck.id, { name: name.trim() || deck.name, description, ...options, deletedAt: null });
               setSettingsOpen(false);
             }}
             onDelete={async () => {

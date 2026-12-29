@@ -35,6 +35,7 @@ import {
   deleteNote,
   ensureTag,
   generateCardsFromNote,
+  listDecks,
   restoreNote,
   saveNoteText,
   setNoteTags,
@@ -769,10 +770,11 @@ function MakeCardsDialog({
 }) {
   const db = useDb();
   const notify = useToast();
-  const decks = useLiveQuery(() => db.decks.filter((d) => d.deletedAt === null).toArray(), [db], []);
+  const decks = useLiveQuery(() => listDecks(db), [db], []);
   const [deckId, setDeckId] = useState<string>("");
   const found = useMemo(() => (open ? extractCards(note.content) : []), [open, note.content]);
-  const chosenDeck = deckId || decks[0]?.id || "";
+  // The chosen one may have been deleted on another device since.
+  const chosenDeck = (decks.find((d) => d.id === deckId) ?? decks[0])?.id ?? "";
 
   async function run() {
     let target = chosenDeck;

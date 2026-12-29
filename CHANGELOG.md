@@ -14,6 +14,10 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 - Buttons that were only an icon now show their name: Notebooks, Sort, Select and New note above the notes list, the actions for selected notes, Suspend and Resume on cards, and sync and Settings at the top on phones. On a phone the note editor's actions are in a "More" menu with names.
 
+### Fixed
+
+- Cards added to or studied in a deck while it is being deleted on another device no longer come up for review without a deck to edit or delete them in. The deck stays, with those cards, until you delete it again.
+
 ## [1.0.0] - 2026-12-31
 
 The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.

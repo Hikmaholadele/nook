@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { NookDB } from "@/lib/local/db";
 import { live, remove, save, update } from "@/lib/local/repo";
 import { createBackup, restoreBackup } from "@/lib/backup/backup";
-import { deleteNote, emptyTrash, saveNoteText } from "@/lib/actions";
+import { answerCard, createCards, createDeck, deleteDeck, deleteNote, emptyTrash, listDecks, saveNoteText } from "@/lib/actions";
 import { restoreText, versionsOf } from "@/lib/note-versions";
 import { syncFields, type Note } from "@/lib/model";
 import { syncOnce, type Transport } from "@/lib/sync/client";
@@ -296,6 +296,55 @@ describe("edits to one note on two devices", () => {
     await syncOnce(b, old);
     await syncOnce(a, transport);
     expect((await a.notes.get(id))?.content).toBe("from an old client");
+  });
+});
+
+describe("a deck deleted on one device while another is offline", () => {
+  /** A deck with two cards on both devices. */
+  async function pair() {
+    const a = device();
+    const b = device();
+    const deck = await createDeck(a, `Verbs ${Math.random()}`);
+    const cards = await createCards(a, deck.id, ["one", "two"].map((front) => ({ front, back: "x" })));
+    await syncOnce(a, transport);
+    await syncOnce(b, transport);
+    const settle = async () => {
+      for (const db of [a, b, a]) await syncOnce(db, transport);
+    };
+    const shown = async (db: NookDB) => (await listDecks(db)).filter((d) => d.id === deck.id).length;
+    const fronts = async (db: NookDB) =>
+      (await live(db, "cards")).filter((c) => c.deckId === deck.id).map((c) => c.front);
+    return { a, b, deck, cards, settle, shown, fronts };
+  }
+
+  it("is gone everywhere when nothing was done with it", async () => {
+    const { a, b, deck, settle, shown, fronts } = await pair();
+    await deleteDeck(a, deck.id);
+    await settle();
+    for (const db of [a, b]) {
+      expect(await shown(db)).toBe(0);
+      expect(await fronts(db)).toEqual([]);
+    }
+  });
+
+  it("still shows the cards added or studied meanwhile, and can be deleted again", async () => {
+    const { a, b, deck, cards, settle, shown, fronts } = await pair();
+    await deleteDeck(a, deck.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await createCards(b, deck.id, [{ front: "three", back: "x" }]);
+    await answerCard(b, cards[0], 3, 1000);
+    await settle();
+    for (const db of [a, b]) {
+      expect(await shown(db)).toBe(1);
+      expect((await fronts(db)).sort()).toEqual(["one", "three"]);
+    }
+
+    await deleteDeck(a, deck.id);
+    await settle();
+    for (const db of [a, b]) {
+      expect(await shown(db)).toBe(0);
+      expect(await fronts(db)).toEqual([]);
+    }
   });
 });
 
