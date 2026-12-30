@@ -44,8 +44,9 @@ const TOKENS = new RegExp(
     String.raw`\\[\s\S]`,
     // Inline code, within a paragraph. [2] its backticks
     String.raw`(\x60+)(?!\x60)(?:(?!\n[ \t]*\n)[\s\S])*?[^\x60]\2(?!\x60)|\x60+`,
-    // ![[file#heading|label]]. [3] file, [4] label
-    String.raw`!\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]`,
+    // ![[file#heading|label]]. [3] file, [4] label. No part runs into the next embed: with many
+    // unfinished ones, each would be read to the end of the line.
+    String.raw`!\[\[((?:(?!!\[\[)[^\]|#\n])+)(?:#(?:(?!!\[\[)[^\]|\n])*)?(?:\|((?:(?!!\[\[)[^\]\n])*))?\]\]`,
     // ![alt](path "title"). [5] up to the path, [6] path in <>, [7] path without, [8] the rest
     String.raw`(!\[(?:\\[\s\S]|[^[\]\\]|\[[^[\]]*\])*\]\([ \t]*)(?:<([^<>\n]+)>|((?:\\[^\s]|[^\s()<>\\]|\([^\s()]*\))+))((?:\s+(?:"[^"]*"|'[^']*'))?\s*\))`,
   ].join("|"),

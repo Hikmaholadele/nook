@@ -86,8 +86,14 @@ describe("image references", () => {
     expect(replace("![[drawing.svg]] ![[Note]]")).toBe("![drawing](attachment:ID) ![[Note]]");
   });
 
+  it("reads an embed that follows an unfinished one", () => {
+    for (const start of ["![[", "![[draft ", "![[a.png#", "![[a.png|"]) {
+      expect(targets(`${start}![[photo.png]]`)).toEqual(["photo.png"]);
+    }
+  });
+
   it("copes with long runs of unfinished syntax", () => {
-    for (const part of ["![", "![a](", "`", "![[", "> - ", "``` ", "\\", "![a](b ", "` `` "]) {
+    for (const part of ["![", "![a](", "`", "![[", "> - ", "``` ", "\\", "![a](b ", "` `` ", "![[a#", "![[a|"]) {
       const md = `![ok](ok.png)\n${part.repeat(20_000)}`;
       const started = performance.now();
       expect(replaceImageRefs(md, () => null)).toBe(md);
