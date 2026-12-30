@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET, PUT } from "@/app/api/attachments/[id]/route";
+import { ACCOUNT_HEADER } from "@/lib/account";
 import { MAX_IMAGE_BYTES, type PreparedImage } from "@/lib/attachments/image";
 import { addAttachments } from "@/lib/attachments/store";
 import { syncFiles, type FileTransport } from "@/lib/attachments/transfer";
@@ -61,6 +62,16 @@ describe("image endpoint", () => {
     await call("PUT", id, bob, png(2));
     expect((await readFile(alice, id))?.data.at(-1)).toBe(1);
     expect((await readFile(bob, id))?.data.at(-1)).toBe(2);
+  });
+
+  it("refuses a tab that is still open on another account", async () => {
+    const id = crypto.randomUUID();
+    const as = (account: string) => ({ [ACCOUNT_HEADER]: account });
+    expect((await call("PUT", id, bob, png(1), as(alice))).status).toBe(401);
+    expect(await readFile(bob, id)).toBeNull();
+    expect((await call("PUT", id, bob, png(1), as(bob))).status).toBe(200);
+    expect((await call("GET", id, bob, undefined, as(alice))).status).toBe(401);
+    expect((await call("GET", id, bob, undefined, as(bob))).status).toBe(200);
   });
 
   it("goes by the bytes, whatever type the client claims", async () => {

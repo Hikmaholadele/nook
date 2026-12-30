@@ -25,6 +25,15 @@ export function cacheUser(user: SessionUser | null): void {
   }
 }
 
+/** Calls back when another tab signs out, or signs in to a different account. */
+export function onAccountChange(user: SessionUser, changed: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === CACHE_KEY && cachedUser()?.id !== user.id) changed();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 export class AuthRequestError extends Error {
   constructor(
     message: string,

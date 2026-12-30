@@ -82,6 +82,7 @@ Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel appl
 - Restoring a note from the trash, or undoing its deletion, brings its tags back. Previously the tags were lost.
 - Settings buttons are named for what they do, so screen readers no longer hear two identical "Download" buttons: "Download full backup (JSON)", "Download notes as Markdown (zip)" and "Choose file to restore from backup" (the visible labels are unchanged).
 - The sync status button in the sidebar is announced once instead of twice.
+- With Nook open in two tabs, signing out in one and signing in to a different account no longer mixes the two accounts. Previously the other tab stayed open on the first account and synced with the second, copying notes between them. Now the other tab follows, and the server refuses data meant for another account.
 - The All / To read / Read filter on the Saved page is a group of toggle buttons that report which one is on, instead of tabs without tab panels.
 - Accounts with a lot of text can sync a new device. Previously a sync that had to return more than 4.5 MB at once failed every time; it is now split into parts. Uploads of long notes in scripts such as Chinese or Arabic, which take more bytes per character, are split correctly too.
 - One item the server cannot accept no longer stops everything else from syncing. An item that is too long stays on the device and the sync status names it. Invisible NUL characters in pasted or imported text, which made every sync fail, are left out.

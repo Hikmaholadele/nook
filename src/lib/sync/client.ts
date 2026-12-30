@@ -1,3 +1,4 @@
+import { ACCOUNT_HEADER } from "../account";
 import type { NookDB, OutboxEntry } from "../local/db";
 import { COLLECTIONS, type AnyRecord, type CollectionName, type Note } from "../model";
 import { mergeNote, sameNote } from "./note-merge";
@@ -14,11 +15,11 @@ export type Transport = (body: SyncRequest) => Promise<SyncResponse>;
 
 export class SyncAuthError extends Error {}
 
-/** Default transport: POST to the app's own /api/sync endpoint. */
-export const httpTransport: Transport = async (body) => {
+/** Syncs with the app's own /api/sync endpoint, for one account. */
+export const httpTransport = (userId: string): Transport => async (body) => {
   const res = await fetch("/api/sync", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", [ACCOUNT_HEADER]: userId },
     credentials: "same-origin",
     body: JSON.stringify(body),
   });
@@ -147,7 +148,7 @@ export interface SyncResult {
  * - Notes are the exception: unsent edits are merged with the server's copy
  *   (see note-merge.ts) and the result is pushed on the next round.
  */
-export async function syncOnce(db: NookDB, transport: Transport = httpTransport): Promise<SyncResult> {
+export async function syncOnce(db: NookDB, transport: Transport): Promise<SyncResult> {
   let pushedTotal = 0;
   let pulledTotal = 0;
   const conflicts: string[] = [];
