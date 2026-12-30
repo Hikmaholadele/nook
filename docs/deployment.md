@@ -92,5 +92,7 @@ Redeploy or promote the earlier deployment in Vercel. The database is not rolled
 - **Clock-based conflict resolution.** Edits to the same note on two devices are merged. Where that is not possible, and for everything else (decks, cards, notebooks, saved links), the later edit wins by the editing device's clock. A device with a badly wrong clock can win or lose conflicts unexpectedly.
 - **Service worker in production only.** Offline support is active in production builds, not in `npm run dev`.
 - **No account page.** Changing a password goes through the reset email, so it needs the email variables. Changing the name or email address, or deleting an account, has to be done in the database.
+- **Signing out offline.** The server only hears about it when that browser opens Nook online again. Until then the session stays valid on the server, at most until it expires after 30 days. Choosing "Sign out of all devices" on another device ends it at once.
+- **Unsaved text in dialogs.** Notes are saved as you type, but text in an open dialog, such as a new card or a saved link, is lost if the page is closed before saving it.
 - **Large accounts.** With several thousand notes, opening the app pauses for a moment while the search index is built on the device.
 - **Tested in Chromium only.** The automated browser and accessibility tests run in Chromium. Firefox, Safari and screen readers have not been tested systematically.
