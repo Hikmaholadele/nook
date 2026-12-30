@@ -25,7 +25,7 @@ import { SingleFlight } from "@/lib/single-flight";
 import { SyncAuthError, httpTransport, syncOnce } from "@/lib/sync/client";
 import { displayTitle } from "@/lib/text";
 import { useToast } from "./toast";
-import { Spinner } from "./ui";
+import { Button, Spinner } from "./ui";
 
 export type SyncState = "idle" | "syncing" | "offline" | "error";
 
@@ -113,6 +113,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [syncState, setSyncState] = useState<SyncState>("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [flight] = useState(() => new SingleFlight());
 
   // Resolve the session: server first, cached user when offline.
@@ -127,9 +128,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       const database = new NookDB(databaseName(resolved.id));
-      await database.open();
-      await recoverDrafts(database);
-      const last = (await database.meta.get("lastSyncedAt"))?.value as number | undefined;
+      let last: number | undefined;
+      try {
+        await database.open();
+        await recoverDrafts(database);
+        last = (await database.meta.get("lastSyncedAt"))?.value as number | undefined;
+      } catch (err) {
+        console.error("Could not open the local database", err);
+        if (!cancelled) setStorageFailed(true);
+        return;
+      }
       if (cancelled) return;
       setSettings(loadSettings());
       setLastSyncedAt(last ?? null);
@@ -256,6 +264,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         : null,
     [user, db, settings, updateSettings, signOut, syncState, lastSyncedAt, pending, syncError, runSync],
   );
+
+  if (storageFailed) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-6 text-center">
+        <div role="alert">
+          <h1 className="text-base font-semibold">Nook could not open its storage</h1>
+          <p className="mt-1.5 max-w-sm text-sm text-muted">
+            Nook keeps your notes on this device to work offline, and the browser did not allow it. The device may be full, or
+            the browser may block storage, for example in a private window.
+          </p>
+          <Button className="mt-5" variant="primary" onClick={() => window.location.reload()}>
+            Try again
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   if (!value) {
     return (

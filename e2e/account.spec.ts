@@ -83,3 +83,20 @@ test("other tabs follow when one tab signs out and another account signs in", as
   await expect(noteInList(page, "Written by the second account")).toBeVisible();
   await expect(noteInList(page, "Written by the first account")).toHaveCount(0);
 });
+
+test("says so when the browser does not open its storage", async ({ page, account }) => {
+  expect(account.email).toBeTruthy();
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("storage-works")) return;
+    IDBFactory.prototype.open = () => {
+      throw new DOMException("Refused", "UnknownError");
+    };
+  });
+  await page.goto("/app/notes");
+  await expect(page.getByRole("alert").getByRole("heading", { name: "Nook could not open its storage" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
+
+  await page.evaluate(() => sessionStorage.setItem("storage-works", "1"));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "New note" }).first()).toBeVisible();
+});
