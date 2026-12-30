@@ -4,21 +4,6 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-### Added
-
-- Save button in the note editor. It saves at once and says so, and on a phone it goes back to the list. Notes still save by themselves while you type.
-- Swipe left to delete, on touch screens: notes in the list (they go to the trash, with Undo), study decks (after a confirmation) and the cards in a deck (with Undo). Slide a little to uncover the Delete button, or more than half way to delete directly.
-- Delete button on each deck on the Study page, when used with a mouse (on a touch screen, swipe the deck). Before, deleting a deck was only possible inside its Edit dialog.
-
-### Changed
-
-- Buttons that were only an icon now show their name: Notebooks, Sort, Select and New note above the notes list, the actions for selected notes, Suspend and Resume on cards, and sync and Settings at the top on phones. On a phone the note editor's actions are in a "More" menu with names.
-- Closing or reloading Nook, or switching to another app, saves the open note at once. Before, words typed in the last half second were lost. If a note cannot be saved while you type, for example because the device is full, Nook now says so.
-
-### Fixed
-
-- Cards added to or studied in a deck while it is being deleted on another device no longer come up for review without a deck to edit or delete them in. The deck stays, with those cards, until you delete it again.
-
 ## [1.0.0] - 2026-12-31
 
 The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.
@@ -31,6 +16,9 @@ Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel appl
 
 ### Added
 
+- Save button in the note editor. It saves at once and says so, and on a phone it goes back to the list. Notes still save by themselves while you type.
+- Swipe left to delete, on touch screens: notes in the list (they go to the trash, with Undo), study decks (after a confirmation) and the cards in a deck (with Undo). Slide a little to uncover the Delete button, or more than half way to delete directly.
+- Delete button on each deck on the Study page, when used with a mouse (on a touch screen, swipe the deck). Before, deleting a deck was only possible inside its Edit dialog.
 - MIT licence, in `LICENSE`.
 - Sort the notes list by last edit (as before), date created or title, with the arrows button above the list. Titles sort with numbers by value ("Lecture 2" before "Lecture 10"), and pinned notes stay first. Each device remembers its own choice. No database migration.
 - Save links from other apps: with Nook installed, choose it in the system's share menu and the "Save a link" form opens with the link, title and any text filled in. Works offline. Available where browsers support it: Chrome, Edge and Samsung Internet on Android, and Chrome and Edge on computers whose system has a share menu, but not on iPhone and iPad or in Firefox. An app installed earlier may take a while to show up in the share menu, until the browser updates it. No database migration.
@@ -56,8 +44,14 @@ Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel appl
 - Browser tests of the main journeys, run on every pull request against a production build and Postgres: signing up and in, writing, tagging, searching, trashing and restoring notes, making and reviewing flashcards, writing offline, and merging edits from two devices. Run them with `npm run test:e2e`.
 - Tests for the authentication endpoints, rate limiter, request validation (content type, same-origin checks, malformed JSON) and session token tampering.
 
+### Changed
+
+- Buttons that were only an icon now show their name: Notebooks, Sort, Select and New note above the notes list, the actions for selected notes, Suspend and Resume on cards, and sync and Settings at the top on phones. On a phone the note editor's actions are in a "More" menu with names.
+- Closing or reloading Nook, or switching to another app, saves the open note at once. Before, words typed in the last half second were lost. If a note cannot be saved while you type, for example because the device is full, Nook now says so.
+
 ### Fixed
 
+- Cards added to or studied in a deck while it is being deleted on another device no longer come up for review without a deck to edit or delete them in. The deck stays, with those cards, until you delete it again.
 - `/api/health` reports a deployment that cannot work: it answers `503` when database migrations are missing or `AUTH_SECRET` is not set or too short, and says which. Previously it answered `ok` while signing up failed. The migration script no longer prints notices that look like errors in the build log.
 - Signing up on a deployment without a valid `AUTH_SECRET` no longer leaves an account behind. The sign-up failed, but trying again after setting the secret said that the address was already taken.
 - Opening a link to a page in Nook while signed out goes to that page after signing in or signing up. Previously it always ended on the start page.
