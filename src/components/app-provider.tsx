@@ -12,8 +12,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { syncFiles } from "@/lib/attachments/transfer";
-import { cachedUser, fetchMe, logout, type SessionUser } from "@/lib/auth-client";
+import { httpFileTransport, syncFiles } from "@/lib/attachments/transfer";
+import { cachedUser, fetchMe, logout, onAccountChange, type SessionUser } from "@/lib/auth-client";
 import { dropAllDrafts, recoverDrafts } from "@/lib/drafts";
 import { signInHref } from "@/lib/links";
 import { NookDB, databaseName } from "@/lib/local/db";
@@ -22,7 +22,7 @@ import type { AnyRecord } from "@/lib/model";
 import { DEFAULT_NOTE_SORT, isNoteSort, type NoteSort } from "@/lib/note-sort";
 import { DEFAULT_LIMITS, type StudyLimits } from "@/lib/srs/queue";
 import { SingleFlight } from "@/lib/single-flight";
-import { SyncAuthError, syncOnce } from "@/lib/sync/client";
+import { SyncAuthError, httpTransport, syncOnce } from "@/lib/sync/client";
 import { displayTitle } from "@/lib/text";
 import { useToast } from "./toast";
 import { Spinner } from "./ui";
@@ -142,8 +142,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [router]);
 
+  /** All tabs share one session: follow it when another tab ends it or changes the account. */
+  const followSession = useCallback(() => {
+    // Loaded afresh for another account, so that nothing of this one stays on screen.
+    if (cachedUser()) window.location.replace("/app");
+    else router.replace("/login");
+  }, [router]);
+  useEffect(() => (user ? onAccountChange(user, followSession) : undefined), [user, followSession]);
+
   const runSync = useCallback(async () => {
-    if (!db) return;
+    if (!db || !user) return;
     await flight.run(async () => {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setSyncState("offline");
@@ -151,15 +159,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setSyncState("syncing");
       try {
-        const { conflicts, refused } = await syncOnce(db);
+        const { conflicts, refused } = await syncOnce(db, httpTransport(user.id));
         if (conflicts.length > 0) notify(conflictMessage(conflicts));
         setLastSyncedAt(Date.now());
-        const files = await syncFiles(db);
+        const files = await syncFiles(db, httpFileTransport(user.id));
         const problem = files.error ?? (refused.length > 0 ? refusedMessage(refused) : null);
         setSyncState(problem ? "error" : "idle");
         setSyncError(problem);
       } catch (err) {
         if (err instanceof SyncAuthError) {
+          // A tab the browser had put to sleep may not have heard of the change.
+          if (cachedUser()?.id !== user.id) return followSession();
           // The session expired or was revoked. Keep local data; ask to sign in.
           setSyncState("error");
           setSyncError("Your session has ended. Sign in again to keep syncing.");
@@ -170,7 +180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSyncError(offline ? null : (err as Error).message);
       }
     });
-  }, [db, flight, notify]);
+  }, [db, user, flight, followSession, notify]);
 
   // Sync on start, after local edits (debounced), when back online,
   // when the tab becomes visible, and periodically.

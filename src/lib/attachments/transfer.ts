@@ -1,3 +1,4 @@
+import { ACCOUNT_HEADER } from "../account";
 import type { NookDB } from "../local/db";
 import { SyncAuthError } from "../sync/client";
 import { live } from "../local/repo";
@@ -10,11 +11,11 @@ export interface FileTransport {
   download(id: string): Promise<ArrayBuffer | null>;
 }
 
-export const httpFileTransport: FileTransport = {
+export const httpFileTransport = (userId: string): FileTransport => ({
   async upload(id, type, data) {
     const res = await fetch(`/api/attachments/${id}`, {
       method: "PUT",
-      headers: { "Content-Type": type },
+      headers: { "Content-Type": type, [ACCOUNT_HEADER]: userId },
       credentials: "same-origin",
       body: data,
     });
@@ -24,13 +25,13 @@ export const httpFileTransport: FileTransport = {
     return { ok: false, error: body?.error ?? `Image upload failed with HTTP ${res.status}` };
   },
   async download(id) {
-    const res = await fetch(`/api/attachments/${id}`, { credentials: "same-origin" });
+    const res = await fetch(`/api/attachments/${id}`, { headers: { [ACCOUNT_HEADER]: userId }, credentials: "same-origin" });
     if (res.status === 401) throw new SyncAuthError("Signed out");
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Image download failed with HTTP ${res.status}`);
     return res.arrayBuffer();
   },
-};
+});
 
 export interface FileSyncResult {
   uploaded: number;
@@ -45,7 +46,7 @@ export interface FileSyncResult {
  * image never holds up notes. Files never change once stored under an id, so
  * there are no conflicts, and an interrupted run simply continues next time.
  */
-export async function syncFiles(db: NookDB, transport: FileTransport = httpFileTransport): Promise<FileSyncResult> {
+export async function syncFiles(db: NookDB, transport: FileTransport): Promise<FileSyncResult> {
   const result: FileSyncResult = { uploaded: 0, downloaded: 0, error: null };
   const attachments = new Map((await live(db, "attachments")).map((a) => [a.id, a]));
 

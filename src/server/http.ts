@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
+import { ACCOUNT_HEADER } from "@/lib/account";
 import { userFromCookies, type PublicUser } from "./auth/users";
 
 export function jsonError(status: number, error: string, details?: unknown) {
@@ -54,10 +55,16 @@ export async function readJson<T extends z.ZodType>(
   return { ok: true, data: parsed.data };
 }
 
+/**
+ * The signed-in user. A browser has one session for all its tabs, so a tab
+ * still open on another account would send that account's data with it. The app
+ * names the account it is working for, and is refused if that is not this one.
+ */
 export async function requireUser(
   req: NextRequest,
 ): Promise<{ ok: true; user: PublicUser } | { ok: false; response: NextResponse }> {
   const user = await userFromCookies(req.cookies);
-  if (!user) return { ok: false, response: jsonError(401, "Not signed in") };
+  const account = req.headers.get(ACCOUNT_HEADER);
+  if (!user || (account !== null && account !== user.id)) return { ok: false, response: jsonError(401, "Not signed in") };
   return { ok: true, user };
 }

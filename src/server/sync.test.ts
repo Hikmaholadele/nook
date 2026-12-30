@@ -1,6 +1,10 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/sync/route";
 import type { Note, Tag } from "@/lib/model";
+import { SyncAuthError, httpTransport } from "@/lib/sync/client";
 import { syncRequestSchema } from "@/lib/sync/schemas";
+import { SESSION_COOKIE, signSession } from "./auth/session";
 import { EmailTakenError, createUser, verifyCredentials } from "./auth/users";
 import { resetDbForTests } from "./db/client";
 import { MAX_RESPONSE_BYTES, PULL_LIMIT, syncForUser } from "./sync";
@@ -168,5 +172,24 @@ describe("request validation", () => {
       changes: { notes: [{ ...note(), userId: "someone-else" }] },
     });
     expect(parsed.changes.notes?.[0]).not.toHaveProperty("userId");
+  });
+});
+
+describe("sync endpoint", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("refuses a tab that is still open on another account", async () => {
+    // Bob signed in: the browser sends his session from every tab.
+    const cookie = `${SESSION_COOKIE}=${await signSession({ userId: bob, version: 1 })}`;
+    vi.stubGlobal("fetch", (path: string, init: { method: string; headers: Record<string, string>; body: string }) =>
+      POST(new NextRequest(`http://nook.test${path}`, { ...init, headers: { ...init.headers, host: "nook.test", cookie } })),
+    );
+    const push = { cursor: 0, changes: { notes: [note({ id: "from-a-tab" })] } };
+    const bobsNote = async () => (await syncForUser(bob, { cursor: 0, changes: {} })).changes.notes?.find((n) => n.id === "from-a-tab");
+
+    await expect(httpTransport(alice)(push)).rejects.toBeInstanceOf(SyncAuthError);
+    expect(await bobsNote()).toBeUndefined();
+    await httpTransport(bob)(push);
+    expect(await bobsNote()).toBeDefined();
   });
 });

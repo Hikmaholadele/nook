@@ -112,6 +112,7 @@ An image has two parts: an `attachments` record, which syncs like any other, and
 - Links shared from other apps (`share_target` in the manifest) open the Saved screen with `?url=`, `?text=` and `?title=`, which `src/lib/share.ts` turns into the fields of the form. Nothing is saved until the form is submitted.
 - The signed-in user is cached in `localStorage`, so the app opens offline; the server remains the authority whenever it is reachable.
 - Each account has its own IndexedDB database (`nook-<userId>`). Signing out deletes the device copy after a final sync, and warns first if changes have not uploaded.
+- All tabs of a browser share one session, so a tab follows when another one signs out or signs in to a different account (`onAccountChange()` in `src/lib/auth-client.ts`). The server does not rely on that: sync and image requests name the account they are for in the `x-nook-account` header, and are refused if the session belongs to another one. The header is optional, for app shells cached before it existed.
 
 ## Screens keep their state
 

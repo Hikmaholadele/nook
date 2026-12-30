@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cacheUser, cachedUser, fetchMe, finishSignOut, login, logout, unfinishedSignOut } from "./auth-client";
+import { cacheUser, cachedUser, fetchMe, finishSignOut, login, logout, onAccountChange, unfinishedSignOut } from "./auth-client";
 
 const ada = { id: "1", email: "ada@example.com", name: "Ada" };
 
@@ -57,4 +57,22 @@ it("ends the old session before starting a new one, not after", async () => {
   await Promise.all([finishSignOut(), login("ada@example.com", "correct horse")]);
   expect(server.calls.map((c) => c.split(" ")[0])).toEqual(["logout", "login"]);
   expect(await fetchMe()).toEqual(ada);
+});
+
+it("notices when another tab signs out or changes the account", () => {
+  const changed = vi.fn();
+  const stop = onAccountChange(ada, changed);
+  /** What the browser does here after another tab wrote to local storage. */
+  const otherTab = (write: () => void, key = "nook:user") => {
+    changed.mockClear();
+    write();
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    return changed.mock.calls.length;
+  };
+  expect(otherTab(() => cacheUser({ ...ada, name: "Ada King" }))).toBe(0);
+  expect(otherTab(() => localStorage.setItem("nook:theme", "dark"), "nook:theme")).toBe(0);
+  expect(otherTab(() => cacheUser({ id: "2", email: "grace@example.com", name: "Grace" }))).toBe(1);
+  expect(otherTab(() => cacheUser(null))).toBe(1);
+  stop();
+  expect(otherTab(() => cacheUser(null))).toBe(0);
 });
