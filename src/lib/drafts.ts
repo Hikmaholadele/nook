@@ -3,9 +3,10 @@ import type { NookDB } from "./local/db";
 import type { NoteText } from "./model";
 
 /**
- * Text typed so shortly before the page went away that it may not have reached
- * the database. IndexedDB only writes asynchronously, and a browser drops
- * unfinished writes when a page closes; local storage writes at once.
+ * Text that was not in the database yet when its note or the page was closed.
+ * IndexedDB only writes asynchronously: a browser drops unfinished writes when
+ * a page closes, and a write can fail, for example on a full device. Local
+ * storage writes at once.
  */
 interface Draft {
   /** The text the typing started from, as for `saveNoteText()`. */
@@ -48,7 +49,7 @@ export function dropAllDrafts(db: NookDB): void {
   for (const id of draftIds(db)) dropDraft(db, id);
 }
 
-function readDraft(db: NookDB, noteId: string): Draft | null {
+export function readDraft(db: NookDB, noteId: string): Draft | null {
   try {
     const draft = JSON.parse(localStorage.getItem(prefix(db) + noteId) ?? "null");
     return isText(draft?.base) && isText(draft?.text) ? draft : null;

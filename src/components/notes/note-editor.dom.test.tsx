@@ -144,6 +144,44 @@ it("says once that typing could not be saved, keeps the text and tries again", a
   await settle(() => expect(localStorage).toHaveLength(0));
 });
 
+it("shows text that could not be saved when its note is opened again, and saves it", async () => {
+  const id = await open("one\ntwo\nthree");
+  const full = vi.spyOn(db.notes, "get").mockRejectedValue(new Error("QuotaExceededError"));
+  type("one\ntwo\nthree!");
+  act(() => root.render(null));
+  await settle(() => expect(notify).toHaveBeenCalledWith("The note could not be saved on this device.", { tone: "error" }));
+  full.mockRestore();
+  await update(db, "notes", id, { content: "ONE\ntwo\nthree" }); // from another device, in the meantime
+
+  await act(async () => root.render(<Harness id={id} />));
+  await settle(async () => {
+    expect(area()?.value).toBe("ONE\ntwo\nthree!");
+    expect((await db.notes.get(id))?.content).toBe("ONE\ntwo\nthree!");
+  });
+  expect(localStorage).toHaveLength(0);
+});
+
+it("keeps text that still cannot be saved when its note is opened again", async () => {
+  const id = await open("draft");
+  const stored = (await db.notes.get(id))!;
+  const full = vi.spyOn(db, "transaction").mockRejectedValue(new Error("QuotaExceededError"));
+  const show = () => act(async () => root.render(<NoteEditor note={stored} data={data} onBack={() => {}} onOpenNote={() => {}} />));
+  type("draft one");
+  act(() => root.render(null));
+  for (let visit = 1; visit <= 2; visit++) {
+    await settle(() => expect(notify).toHaveBeenCalled());
+    notify.mockClear();
+    await show();
+    expect(area().value).toBe("draft one");
+    await settle(() => expect(notify).toHaveBeenCalledTimes(1));
+    notify.mockClear();
+    act(() => root.render(null));
+  }
+  await settle(() => expect(notify).toHaveBeenCalled());
+  expect(localStorage).toHaveLength(1);
+  full.mockRestore();
+});
+
 it("restores an earlier version, saving what was still being typed first", async () => {
   const long = "word ".repeat(60);
   const id = await open(long);

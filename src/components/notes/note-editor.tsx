@@ -43,7 +43,7 @@ import {
 import { IMAGE_TYPES, ImageError, prepareImage, type PreparedImage } from "@/lib/attachments/image";
 import { attachmentMarkdown } from "@/lib/attachments/refs";
 import { addAttachments, imagesFor } from "@/lib/attachments/store";
-import { dropDraft, keepDraft } from "@/lib/drafts";
+import { dropDraft, keepDraft, readDraft } from "@/lib/drafts";
 import { notesToMarkdownZip } from "@/lib/backup/backup";
 import { extractCards } from "@/lib/cards/extract";
 import { setTaskChecked } from "@/lib/markdown/tasks";
@@ -94,8 +94,10 @@ export function NoteEditor({
   const db = useDb();
   const notify = useToast();
   const mac = useMacKeys();
-  const [title, setTitle] = useState(note.title);
-  const [content, setContent] = useState(note.content);
+  /** Text from an earlier visit to this note that could not be saved: shown again, and saved now. */
+  const [unsaved] = useState(() => readDraft(db, note.id));
+  const [title, setTitle] = useState((unsaved?.text ?? note).title);
+  const [content, setContent] = useState((unsaved?.text ?? note).content);
   const [mode, setMode] = useState<Mode>(() =>
     typeof window !== "undefined" ? ((localStorage.getItem("nook:editor-mode") as Mode) ?? "write") : "write",
   );
@@ -103,13 +105,13 @@ export function NoteEditor({
   const root = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const dirty = useRef(false);
+  const dirty = useRef(unsaved !== null);
   const mounted = useRef(false);
   const imageInput = useRef<HTMLInputElement>(null);
   const [addingImages, setAddingImages] = useState(false);
   /** Always the latest text, for work that finishes after a later edit. */
-  const lastPending = useRef<NoteText>({ title: note.title, content: note.content });
-  const lastSaved = useRef<NoteText>({ title: note.title, content: note.content });
+  const lastPending = useRef<NoteText>({ title, content });
+  const lastSaved = useRef<NoteText>(unsaved?.base ?? { title, content });
   const cursor = useRef<[number, number] | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -156,6 +158,8 @@ export function NoteEditor({
       mounted.current = false;
       clearTimeout(timer.current);
       if (!dirty.current) return;
+      // Kept until it is saved, so that text that cannot be saved is there when the note is opened again.
+      keepDraft(db, id, saving.current?.base ?? lastSaved.current, lastPending.current);
       saveNoteText(db, id, lastSaved.current, lastPending.current).then(
         () => dropDraft(db, id),
         () => notify(SAVE_FAILED, { tone: "error" }),
@@ -212,6 +216,11 @@ export function NoteEditor({
       saveFailed.current = true;
     }
   }
+
+  const saveUnsaved = useEffectEvent(() => {
+    if (unsaved) void autosave();
+  });
+  useEffect(() => saveUnsaved(), []);
 
   // Closing or reloading the page, or switching to another app on a phone, may
   // be the last chance to save. The page can be gone before the database has
