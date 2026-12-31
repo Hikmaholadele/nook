@@ -5,12 +5,15 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type TextareaHTMLAttributes,
 } from "react";
 import { X } from "lucide-react";
+import { onLocalChange } from "@/lib/local/repo";
+import { onStorageErrorInDialog, STORAGE_FAILED } from "@/lib/storage-errors";
 
 export function cn(...classes: (string | false | null | undefined)[]): string {
   return classes.filter(Boolean).join(" ");
@@ -182,6 +185,18 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  /** Changes that could not be stored while this is open, since the last one that could. */
+  const [failures, setFailures] = useState(0);
+  if (!open && failures > 0) setFailures(0);
+  useEffect(() => {
+    if (!open) return;
+    const stopErrors = onStorageErrorInDialog(() => setFailures((n) => n + 1));
+    const stopChanges = onLocalChange(() => setFailures(0));
+    return () => {
+      stopErrors();
+      stopChanges();
+    };
+  }, [open]);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -221,6 +236,12 @@ export function Modal({
             </IconButton>
           </div>
           <div className="overflow-y-auto px-5 py-4">{children}</div>
+          {failures > 0 && (
+            // A new element each time, so that a screen reader reads it again.
+            <p key={failures} role="alert" className="border-t border-border px-5 py-3 text-sm text-danger">
+              {STORAGE_FAILED}
+            </p>
+          )}
           {footer && <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>}
         </div>
       )}

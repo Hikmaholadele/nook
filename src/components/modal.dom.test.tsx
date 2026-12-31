@@ -2,6 +2,9 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createNote } from "@/lib/actions";
+import { NookDB } from "@/lib/local/db";
+import { reportInDialog, STORAGE_FAILED } from "@/lib/storage-errors";
 import { Modal, returnFocus } from "./ui";
 
 declare global {
@@ -111,6 +114,37 @@ describe("Modal focus management", () => {
     act(() => button("Close").click());
     expect(button("Open")).toBeUndefined();
     expect(document.activeElement).not.toBe(button("Elsewhere"));
+  });
+});
+
+describe("Modal storage failures", () => {
+  const alert = () => document.querySelector('dialog [role="alert"]');
+
+  it("shows a change that could not be stored, until one is or it closes", () => {
+    render(<Harness />);
+    expect(reportInDialog()).toBe(false);
+    openFromButton();
+    expect(alert()).toBeNull();
+    act(() => void expect(reportInDialog()).toBe(true));
+    const first = alert();
+    expect(first?.textContent).toBe(STORAGE_FAILED);
+    act(() => void reportInDialog());
+    expect(alert()).not.toBe(first); // a new one, so that it is announced again
+
+    act(() => button("Close").click());
+    expect(reportInDialog()).toBe(false);
+    openFromButton();
+    expect(alert()).toBeNull();
+  });
+
+  it("clears it once something is stored", async () => {
+    const db = new NookDB(`modal-${Math.random()}`);
+    render(<Harness />);
+    openFromButton();
+    act(() => void reportInDialog());
+    expect(alert()).not.toBeNull();
+    await act(() => createNote(db));
+    expect(alert()).toBeNull();
   });
 });
 

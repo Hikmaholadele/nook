@@ -473,8 +473,8 @@ export function NoteEditor({
     {
       label: note.archived ? "Unarchive" : "Archive",
       icon: note.archived ? ArchiveRestore : Archive,
-      run: () => {
-        void update(db, "notes", note.id, { archived: !note.archived });
+      run: async () => {
+        await update(db, "notes", note.id, { archived: !note.archived });
         notify(note.archived ? "Moved out of the archive." : "Archived.");
       },
     },
