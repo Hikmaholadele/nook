@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MAX_TASK_LABEL, setTaskChecked } from "@/lib/markdown/tasks";
+import { wikiLinks } from "@/lib/text";
 import { Markdown, linkWikiRefs } from "./markdown";
 
 const noop = () => {};
@@ -61,5 +62,41 @@ describe("Markdown task lists", () => {
     expect(labels[0].length).toBeLessThanOrEqual(MAX_TASK_LABEL);
     expect(labels[0].endsWith("…")).toBe(true);
     expect(labels[1]).toBe("Task");
+  });
+});
+
+describe("Wiki links", () => {
+  const render = (source: string) =>
+    renderToStaticMarkup(<Markdown source={source} className="" resolveWiki={(title) => `/note/${title}`} />);
+  /** The targets and texts of the links to notes. */
+  const links = (source: string) =>
+    [...render(source).matchAll(/<a [^>]*href="\/note\/([^"]*)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], m[2]]);
+
+  it.each([
+    ["```sh\nif [[ -f a.txt ]]; then\n```", "if [[ -f a.txt ]]; then"],
+    ["~~~\n[[a|b]]\n~~~", "[[a|b]]"],
+    ["- Step\n\n  ```\n  [[a]]\n  ```", "[[a]]"],
+    ["Write `[[Note]]`", "<code>[[Note]]</code>"],
+    ["Between `[[` and `]]`", "<code>[[</code> and <code>]]</code>"],
+    [String.raw`Not a link: \[[Note]]`, "Not a link: [[Note]]"],
+  ])("leaves code as it was written: %j", (source, shown) => {
+    expect(render(source)).toContain(shown);
+    expect(links(source)).toEqual([]);
+    expect(wikiLinks(source)).toEqual([]);
+  });
+
+  it.each([
+    ["See [[Plants]] and [[Cells|the cell]]", [["Plants", "Plants"], ["Cells", "the cell"]]],
+    ["`[[no]]` but [[yes]], and a stray ` before [[this]]", [["yes", "yes"], ["this", "this"]]],
+    ["```\n[[no]]\n```\n[[yes]]", [["yes", "yes"]]],
+    ["[[Steps: a) and b)]]", [["Steps: a) and b)", "Steps: a) and b)"]]],
+    ["| Note |\n| --- |\n| [[Plants\\|leaf]] |", [["Plants", "leaf"]]],
+  ])("links the rest: %j", (source, expected) => {
+    expect(links(source)).toEqual(expected);
+    expect(wikiLinks(source)).toEqual(expected.map(([target]) => target));
+  });
+
+  it("shows a note with half an emoji in a link", () => {
+    expect(render("[[a\ud83d]]")).toContain("a");
   });
 });

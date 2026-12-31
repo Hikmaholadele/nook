@@ -6,6 +6,7 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { attachmentIdFromUrl } from "@/lib/attachments/refs";
 import { rehypeTaskLines } from "@/lib/markdown/tasks";
+import { replaceWikiLinks } from "@/lib/text";
 import { AttachmentImage } from "./attachment-image";
 
 const WIKI_PREFIX = "#wiki:";
@@ -17,9 +18,10 @@ const REHYPE_PLUGINS = [rehypeTaskLines];
  * span lines, so source line numbers stay valid for task toggling.
  */
 export function linkWikiRefs(md: string): string {
-  return md.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, target: string, label?: string) => {
-    const text = (label ?? target).replace(/([[\]])/g, "\\$1");
-    return `[${text}](${WIKI_PREFIX}${encodeURIComponent(target.trim())})`;
+  return replaceWikiLinks(md, (target, label) => {
+    // Brackets would end the link early.
+    const url = encodeURIComponent(target.toWellFormed()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
+    return `[${label.replace(/([[\]])/g, "\\$1")}](${WIKI_PREFIX}${url})`;
   });
 }
 
