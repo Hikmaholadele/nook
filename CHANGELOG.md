@@ -72,6 +72,7 @@ Upgrading from 0.1.0 needs the database migrations `0001` to `0004`. Vercel appl
 - Screen readers hear which screen, notebook, tag and note is current, which notes are pinned, how many search results there are as you type, and which saved link or card a button belongs to.
 - A notebook no longer disappears from the sidebar when the one it is in is deleted on another device, or when two devices move notebooks into each other. It moves to the top level.
 - An edit saved at the moment its notebook is deleted, and a note restored while the trash is being emptied, are no longer lost.
+- Names such as `user_id` and `MAX_BUFFER_SIZE`, and sums such as 2 * 3 * 4, are shown as written in note previews, card lists and search results, and search finds them by any of their words. Previously their underscores and asterisks were taken for emphasis and removed, which joined the words, even inside code. Notes with thousands of blank lines or unclosed brackets no longer slow the app down.
 - Better contrast for placeholder text, highlighted search matches and, in the dark theme, error messages and delete buttons.
 - Opening a second card from search or the command palette opens that card. Previously only the first one opened until the app was reloaded. The same went for opening the same saved link twice, "Save a link" in the command palette, and searching for something else from the command palette.
 - When the card you just answered is the only one left and comes straight back, its answer is hidden again. Previously it was already showing.
