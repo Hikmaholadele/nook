@@ -1,29 +1,85 @@
 /** Text helpers for Markdown notes. */
 
+// Text that is not Markdown syntax even if it looks like it: fenced code [1], inline code [2] and
+// characters after a backslash [3]. A stray \uE000 is included because it stands for these below.
+const LITERAL = /```[^\n`]*\n([\s\S]*?)```|`([^`]+)`|\\([!-/:-@[-`{-~])|\uE000/g;
+// [[target]] or [[target|label]] on one line. No part runs into the next link: with many unfinished
+// ones, each would be read to the end of the line.
+const WIKI_LINK = /\[\[((?:(?!\[\[)[^\]|\n])+)(?:\|((?:(?!\[\[)[^\]\n])+))?\]\]/g;
+/** The part of a link after its text: a path, in which brackets come in pairs. */
+const LINK_PATH = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const IMAGE = new RegExp(String.raw`!\[([^[\]]*)\]${LINK_PATH}`, "g");
+const LINK = new RegExp(String.raw`\[([^[\]]+)\]${LINK_PATH}`, "g");
+
 /**
  * Converts Markdown to plain text for search indexing and previews. It is not
  * a full Markdown parser; it removes syntax well enough that words match.
  */
 export function stripMarkdown(md: string): string {
-  return md
-    .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1") // fenced code: keep the code
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // links
-    .replace(/\[\[([^\]|]+)(\|([^\]]+))?\]\]/g, (_m, target, _p, label) => label ?? target) // wiki links
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "") // headings
-    .replace(/^\s{0,3}>\s?/gm, "") // blockquotes
-    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "") // task items
-    .replace(/^\s*([-*+]|\d+\.)\s+/gm, "") // list markers
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
+  // Set aside, so that `user_id` and 2 \* 3 are not read as emphasis.
+  const literals: string[] = [];
+  const text = md.replace(LITERAL, (all, fenced?: string, inline?: string, escaped?: string) => {
+    literals.push(fenced ?? inline ?? escaped ?? all);
+    return `\uE000${literals.length - 1}\uE000`;
+  });
+  return stripEmphasis(
+    text
+      .replace(IMAGE, "$1")
+      .replace(LINK, "$1")
+      .replace(WIKI_LINK, (_m, target: string, label?: string) => label ?? target)
+      .replace(/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, "") // horizontal rules
+      .replace(/^(?:[ \t]{0,3}>[ \t]?)+/gm, "") // blockquotes
+      .replace(/^[ \t]{0,3}#{1,6}(?:[ \t]+|$)/gm, "") // headings
+      .replace(/^[ \t]*(?:[-*+]|\d+\.)(?:[ \t]+\[[ xX]\])?(?:[ \t]+|$)/gm, ""), // list markers and tasks
+  )
     .replace(/~~(.*?)~~/g, "$1")
-    .replace(/^\s*([-*_]\s*){3,}$/gm, "") // horizontal rules
     .replace(/\|/g, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
+    .replace(/\uE000(\d+)\uE000/g, (_m, i: string) => literals[Number(i)])
     .trim();
 }
+
+/**
+ * Removes the * and _ around emphasised text and keeps all others: in 2 * 3,
+ * and in snake_case names. As in Markdown, a marker opens before a word and
+ * closes after one, and _ does neither inside a word. Pairs are found within
+ * a line.
+ */
+function stripEmphasis(text: string): string {
+  const runs = [...text.matchAll(/\*+|_+|\n/g)].map((m) => ({ at: m.index, mark: m[0], left: m[0].length }));
+  /** Markers not closed yet, the last one at the end. */
+  const open: Record<string, typeof runs> = { "*": [], _: [] };
+  for (const run of runs) {
+    const kind = run.mark[0];
+    if (kind === "\n") {
+      open["*"] = [];
+      open._ = [];
+      continue;
+    }
+    const before = text[run.at - 1] ?? " ";
+    const after = text[run.at + run.mark.length] ?? " ";
+    if (/\S/.test(before) && !(kind === "_" && WORD_CHARACTER.test(after))) {
+      for (let opener = open[kind].at(-1); opener && run.left > 0; opener = open[kind].at(-1)) {
+        const pairs = Math.min(run.left, opener.left);
+        run.left -= pairs;
+        opener.left -= pairs;
+        if (opener.left === 0) open[kind].pop();
+      }
+    }
+    if (run.left > 0 && /\S/.test(after) && !(kind === "_" && WORD_CHARACTER.test(before))) open[kind].push(run);
+  }
+  let out = "";
+  let from = 0;
+  for (const run of runs) {
+    if (run.mark === "\n") continue;
+    out += text.slice(from, run.at) + run.mark.slice(0, run.left);
+    from = run.at + run.mark.length;
+  }
+  return out + text.slice(from);
+}
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
 
 /** A short plain-text excerpt of a note. */
 export function excerpt(md: string, length = 160): string {
@@ -51,7 +107,7 @@ export function wordCount(md: string): number {
 /** Titles referenced with [[wiki links]] in a note. */
 export function wikiLinks(md: string): string[] {
   const out = new Set<string>();
-  for (const m of md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) out.add(m[1].trim());
+  for (const m of md.matchAll(WIKI_LINK)) out.add(m[1].trim());
   return [...out];
 }
 

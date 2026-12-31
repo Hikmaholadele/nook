@@ -25,6 +25,31 @@ describe("text helpers", () => {
     expect(stripMarkdown(md)).toBe("Title\n\nBold and it with a link and code.\ntask\nquote");
   });
 
+  it.each([
+    ["my_var_name and MAX_BUFFER_SIZE", "my_var_name and MAX_BUFFER_SIZE"],
+    ["`user_id` and `order_id`, **`a*b*c`**", "user_id and order_id, a*b*c"],
+    ["```py\ndef __init__(self, *args, **kw):\n    # not a heading\n```", "def __init__(self, *args, **kw):\n    # not a heading"],
+    ["2 * 3 * 4 and f(*args, **kw)", "2 * 3 * 4 and f(*args, **kw)"],
+    [String.raw`2\*3\*4 and snake\_case\_name`, "2*3*4 and snake_case_name"],
+    ["***both*** __bold__ _it_, *a **b** c* mito**chond**ria", "both bold it, a b c mitochondria"],
+    ["one *line\nanother* line", "one *line\nanother* line"],
+    ["[Nook](https://x.org/Nook_(place)) and [[a_b_c|its_own_name]]", "Nook and its_own_name"],
+    ["Before\n\n* * *\n> - [x] done\n1. first\n-\nAfter", "Before\n\ndone\nfirst\n\nAfter"],
+    ["\uE0000\uE000 `code`", "\uE0000\uE000 code"],
+  ])("keeps characters that are not markup: %j", (md, text) => {
+    expect(stripMarkdown(md)).toBe(text);
+  });
+
+  it("reads long runs of unfinished markup without slowing down", () => {
+    for (const part of ["[", "[[", "![", "[a](", "[[a|", "\n", "```\n", "``` ", "*a ", "a* ", "_a a* ", "(", "> "]) {
+      const md = `${part.repeat(20_000)}x`;
+      const start = performance.now();
+      stripMarkdown(md);
+      wikiLinks(md);
+      expect(performance.now() - start, JSON.stringify(part)).toBeLessThan(500);
+    }
+  });
+
   it("derives a title from content when the title is empty", () => {
     expect(displayTitle("", "\n## First line\nmore")).toBe("First line");
     expect(displayTitle("  Mine ", "x")).toBe("Mine");
@@ -47,6 +72,16 @@ describe("text helpers", () => {
   it("makes safe file names", () => {
     expect(safeFileName('a/b:c*"d"')).toBe("a b c d");
     expect(safeFileName("   ")).toBe("Untitled");
+  });
+});
+
+describe("search in code", () => {
+  it("finds names with underscores and shows them as written", () => {
+    const index = new SearchIndex();
+    index.upsert([noteDoc(note({ title: "Buffers", content: "Raise `MAX_BUFFER_SIZE` and `user_id`." }), [])]);
+    for (const query of ["MAX_BUFFER_SIZE", "buffer_size", "user_id"]) {
+      expect(index.search(query)[0]?.snippet, query).toBe("Raise MAX_BUFFER_SIZE and user_id.");
+    }
   });
 });
 
