@@ -2,6 +2,7 @@ import { IMAGE_EXTENSIONS, prepareImage, sniffImageType, type PreparedImage } fr
 import { ATTACHMENT_SCHEME, altFromFileName } from "../attachments/refs";
 import type { NookDB } from "../local/db";
 import { live } from "../local/repo";
+import { CODE_OR_ESCAPE } from "../markdown/code";
 import { newId } from "../model";
 
 /**
@@ -38,12 +39,7 @@ export interface ImageRef {
 // expression so that whichever starts first wins. The groups count through.
 const TOKENS = new RegExp(
   [
-    // A fenced code block, up to its closing fence or the end of the note. [1] the fence
-    String.raw`^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(\x60{3,}(?=[^\x60\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t>]*\1[\x60~]*[ \t]*$|(?![\s\S]))|(?![\s\S]))`,
-    // An escaped character
-    String.raw`\\[\s\S]`,
-    // Inline code, within a paragraph. [2] its backticks
-    String.raw`(\x60+)(?!\x60)(?:(?!\n[ \t]*\n)[\s\S])*?[^\x60]\2(?!\x60)|\x60+`,
+    CODE_OR_ESCAPE, // [1] and [2]
     // ![[file#heading|label]]. [3] file, [4] label. No part runs into the next embed: with many
     // unfinished ones, each would be read to the end of the line.
     String.raw`!\[\[((?:(?!!\[\[)[^\]|#\n])+)(?:#(?:(?!!\[\[)[^\]|\n])*)?(?:\|((?:(?!!\[\[)[^\]\n])*))?\]\]`,

@@ -4,6 +4,11 @@ All notable changes to Nook are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- Double square brackets in code are shown as written. `if [[ -f notes.txt ]]` in a code block, or `[[Note]]` between backticks, was turned into a link and showed as `[Note](#wiki:Note)` in the preview, and such text counted as a link to a note in "Linked from". Code that is only indented, without backticks around it, is still affected.
+- Links to notes whose title has a closing round bracket without an opening one, such as `[[Steps: a) and b)]]`, and links with a label in a table, written `[[Note\|label]]`, lead to the note.
+
 ## [1.0.0] - 2026-12-31
 
 The first complete release: everything on the 1.0 roadmap, with merging between devices, version history, images, imports, study insights and password reset on top of 0.1.0.

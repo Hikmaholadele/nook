@@ -1,11 +1,15 @@
 /** Text helpers for Markdown notes. */
 
+import { CODE_OR_ESCAPE } from "./markdown/code";
+
 // Text that is not Markdown syntax even if it looks like it: fenced code [1], inline code [2] and
 // characters after a backslash [3]. A stray \uE000 is included because it stands for these below.
 const LITERAL = /```[^\n`]*\n([\s\S]*?)```|`([^`]+)`|\\([!-/:-@[-`{-~])|\uE000/g;
 // [[target]] or [[target|label]] on one line. No part runs into the next link: with many unfinished
 // ones, each would be read to the end of the line.
-const WIKI_LINK = /\[\[((?:(?!\[\[)[^\]|\n])+)(?:\|((?:(?!\[\[)[^\]\n])+))?\]\]/g;
+const WIKI_LINK_SOURCE = String.raw`\[\[((?:(?!\[\[)[^\]|\n])+)(?:\|((?:(?!\[\[)[^\]\n])+))?\]\]`;
+const WIKI_LINK = new RegExp(WIKI_LINK_SOURCE, "g");
+const WIKI_LINK_OR_CODE = new RegExp(`${CODE_OR_ESCAPE}|${WIKI_LINK_SOURCE}`, "gm");
 /** The part of a link after its text: a path, in which brackets come in pairs. */
 const LINK_PATH = String.raw`\((?:[^()]|\([^()]*\))*\)`;
 const IMAGE = new RegExp(String.raw`!\[([^[\]]*)\]${LINK_PATH}`, "g");
@@ -104,10 +108,26 @@ export function wordCount(md: string): number {
   return text ? text.split(/\s+/).filter(Boolean).length : 0;
 }
 
+/**
+ * Replaces [[target]] and [[target|label]] in a note. Code is left as it is:
+ * `if [[ -f notes.txt ]]` is not a link.
+ */
+export function replaceWikiLinks(md: string, replace: (target: string, label: string) => string): string {
+  if (!md.includes("[[")) return md;
+  return md.replace(WIKI_LINK_OR_CODE, (whole, _fence, _ticks, target?: string, label?: string) => {
+    if (target === undefined) return whole;
+    // In a table the bar before the label is escaped: `[[Note\|label]]`.
+    return label === undefined ? replace(target.trim(), target) : replace(target.replace(/\\$/, "").trim(), label);
+  });
+}
+
 /** Titles referenced with [[wiki links]] in a note. */
 export function wikiLinks(md: string): string[] {
   const out = new Set<string>();
-  for (const m of md.matchAll(WIKI_LINK)) out.add(m[1].trim());
+  replaceWikiLinks(md, (target) => {
+    out.add(target);
+    return "";
+  });
   return [...out];
 }
 
